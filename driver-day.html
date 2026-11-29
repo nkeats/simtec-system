@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Simtec Delivery">
 <meta name="theme-color" content="#012B60">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
-<script>window.SIMTEC_BUILD="2026-11-01-01";</script>
+<script>window.SIMTEC_BUILD="2026-11-30-01";</script>
 <script src="update.js?v=2"></script>
 
 <style>
@@ -274,7 +274,7 @@ function crewView(){
             ${c.on_now ? "✅ At work since " + tm(c.signed_in_at) : "Not at work yet"}</div>
         </div>
         <button class="${c.on_now?'stop':'primary'}" style="min-width:150px;font-size:19px;padding:18px 14px"
-          onclick="act(this,()=>startCode('${c.user_id}','${esc(c.email)}','${c.on_now?'out':'in'}'))">
+          onclick="act(this,()=>startCode('${c.user_id}','${c.on_now?'out':'in'}'))">
           ${c.on_now ? "Finish" : "Start work"}</button>
       </div>
     </div>`).join("");
@@ -302,10 +302,15 @@ function crewView(){
    CODE_SENT_AT locks the request, and act() stops the second tap ever landing. */
 let CODE_SENT_AT = 0, TICKER = null;
 
-async function startCode(userId, email, action){
+async function startCode(userId, action){
   showErr("");
   const since = Date.now() - CODE_SENT_AT;
-  if(PENDING && PENDING.email === email && since < 60000){ codeView(); return; }  // already sent — show the box
+  if(PENDING && PENDING.userId === userId && since < 60000){ PENDING.action = action; codeView(); return; }  // already sent — show the box
+  // 30 Nov 2026: the staff list no longer carries email addresses (it was readable
+  // by anyone). The email is fetched for THIS person only, and only by a paired device.
+  const em = await withDeadline(sb.rpc("crew_email", { p_user:userId, p_device:deviceKey() }), 20000, "the staff list");
+  if(em.error || !em.data){ showErr("Couldn't find your email: " + ((em.error && em.error.message) || "ask the office.")); return; }
+  const email = em.data;
   PENDING = { userId, email, action };
   const { error } = await withDeadline(
     sb.auth.signInWithOtp({ email, options:{ shouldCreateUser:false } }), 20000, "the email");
