@@ -87,9 +87,28 @@ function startingWeekNo(accreditedOn, weekStart){
   const weeks=Math.round((ws-day)/604800000);
   return (weeks>=0 && weeks<=3) ? weeks+1 : 0;
 }
+/* 23 Nov 2026 — [stated] Nigel: a new consultant trains Mon–Fri, practises on family and
+   friends that weekend, and starting-rate WEEK 1 BEGINS THE MONDAY AFTER (accredited at
+   some point that week, or never — the practice-weekend sales are still paid at the new
+   rate). commission_consultants.starting_week1 holds that Monday; the database fills it
+   when the consultant is added and files the practice-weekend sales into week 1
+   (commission_sales.pay_week_start). When it is set it replaces the accreditation rule. */
+function weekNoFrom(week1, weekStart){
+  if(!week1 || !weekStart) return 0;
+  const a=new Date(week1+'T00:00:00'), b=new Date(weekStart+'T00:00:00');
+  if(isNaN(a)||isNaN(b)) return 0;
+  const weeks=Math.round((b-a)/604800000);
+  return (weeks>=0 && weeks<=3) ? weeks+1 : 0;
+}
 /* Plain-language status for the admin screen. */
 function srLabel(c){
   if(c.accreditation_required===false) return 'accreditation not required — engaged before the standard';
+  if(c.starting_week1 && !c.starting_rates_ended_on){
+    const m=new Date(); const dw=(m.getDay()+6)%7; m.setDate(m.getDate()-dw);
+    const wk1=weekNoFrom(c.starting_week1, localISO(m));
+    if(wk1){ const r=startingRateFor(wk1); return 'starting week '+wk1+' of 4 — first '+r.units+' mattresses at $'+r.amount+(c.accredited_on?'':' (not yet accredited)'); }
+    return (localISO(m) < c.starting_week1) ? 'starting rates begin the week of '+c.starting_week1+' (practice-weekend sales count in it)' : 'starting rates finished — ordinary rates';
+  }
   if(!c.accredited_on) return 'not yet accredited — ordinary rates until a date is entered';
   if(c.starting_rates_ended_on) return 'ordinary rates from '+c.starting_rates_ended_on;
   const mon=new Date(); const dow=(mon.getDay()+6)%7; mon.setDate(mon.getDate()-dow);
@@ -121,7 +140,8 @@ function srCtx(con, run){
   if(!con || !run || !run.week_start) return null;
   if(con.accreditation_required===false) return null;   // pre-standard consultant
   if(con.starting_rates_ended_on && run.week_start >= con.starting_rates_ended_on) return null;
-  const wk=startingWeekNo(con.accredited_on, run.week_start);
+  const wk=con.starting_week1 ? weekNoFrom(con.starting_week1, run.week_start)
+                              : startingWeekNo(con.accredited_on, run.week_start);
   if(!wk) return null;
   const r=startingRateFor(wk);
   return (r && r.units>0) ? {weekNo:wk, units:r.units, amount:r.amount} : null;
@@ -947,7 +967,7 @@ async function showRun(){
      the same work without starving everyone else. */
   await eachLimited(active,4,async c=>{
     const[{data:sl},{data:bo},{data:de}]=await Promise.all([
-      sb.from('commission_sales').select('*,commission_sale_items(quantity,commission_products(*))').eq('pay_run_id',runId).eq('consultant_id',c.id),
+      sb.from('commission_sales').select('*,commission_sale_items(quantity,commission_products(*))').eq('pay_run_id',runId).eq('consultant_id',c.id).order('sale_date'),
       sb.from('commission_bonuses').select('*').eq('pay_run_id',runId).eq('consultant_id',c.id),
       sb.from('commission_deductions').select('*').eq('pay_run_id',runId).eq('consultant_id',c.id),
     ]);
@@ -1416,7 +1436,7 @@ async function showInv(){
     sb.from('commission_bonuses').select('*').eq('pay_run_id',runId).eq('consultant_id',consId),
     sb.from('commission_deductions').select('*').eq('pay_run_id',runId).eq('consultant_id',consId),
     sb.from('commission_retention').select('*').eq('consultant_id',consId).maybeSingle(),
-    sb.from('commission_consultants').select('gst_registered,gst_rate,accredited_on,starting_rates_ended_on').eq('id',consId).maybeSingle(),
+    sb.from('commission_consultants').select('gst_registered,gst_rate,accredited_on,starting_rates_ended_on,starting_week1').eq('id',consId).maybeSingle(),
   ]);
   const sales=(rawSales||[]).map(s=>({...s,items:(s.commission_sale_items||[]).map(i=>({...i,product:i.commission_products}))}));
   const retBal=await openingRetBal(+ret?.balance||0, run, consId);
@@ -2181,6 +2201,14 @@ async function showSetup(){
                 <button onclick="saveAccred('${c.id}')" class="btn dark text-xs py-1 px-3" ${c.accreditation_required===false?'disabled':''}>Save</button>
                 <span id="accmsg_${c.id}" class="text-xs text-green-400 hidden">Saved</span>
               </div>
+              <div class="flex items-center gap-3 mt-2 flex-wrap ${c.accreditation_required===false?'opacity-40':''}">
+                <label class="flex items-center gap-1.5 text-xs text-slate-400">Week 1 starts (Monday):
+                  <input type="date" id="wk1_${c.id}" value="${c.starting_week1||''}" class="inp text-sm py-1 w-40" ${c.accreditation_required===false?'disabled':''}>
+                </label>
+                <button onclick="saveWeek1('${c.id}')" class="btn dark text-xs py-1 px-3" ${c.accreditation_required===false?'disabled':''}>Save</button>
+                <span class="text-xs text-slate-500">the Monday after their training week; sales from that practice weekend are paid in week 1</span>
+                <span id="wk1msg_${c.id}" class="text-xs text-green-400 hidden">Saved</span>
+              </div>
               <div class="flex items-center gap-3 mt-2 flex-wrap">
                 <label class="flex items-center gap-1.5 text-xs text-slate-400">
                   <input type="checkbox" id="srend_${c.id}" ${c.starting_rates_ended_on?'checked':''} onchange="toggleSrEnd('${c.id}')">
@@ -2203,6 +2231,17 @@ async function showSetup(){
         if(error){err(error);return;}
         const c=consultants.find(x=>x.id===id);if(c)c.accredited_on=v||null;
         const m=$('accmsg_'+id);if(m){m.classList.remove('hidden');setTimeout(()=>m.classList.add('hidden'),2000);}
+      };
+      /* 23 Nov 2026 — the Monday starting-rate week 1 begins. Filled automatically when a
+         consultant is added; changing it re-files their practice-weekend sales in the
+         database (trg_consultant_week1_refile). Must be a Monday. */
+      window.saveWeek1=async(id)=>{
+        const v=$('wk1_'+id)?.value||null;
+        if(v && new Date(v+'T00:00:00').getDay()!==1){ toast('Week 1 must start on a Monday.',false); return; }
+        const{error}=await sb.from('commission_consultants').update({starting_week1:v}).eq('id',id);
+        if(error){err(error);return;}
+        const c=consultants.find(x=>x.id===id);if(c)c.starting_week1=v;
+        const m=$('wk1msg_'+id);if(m){m.classList.remove('hidden');setTimeout(()=>m.classList.add('hidden'),2000);}
       };
       window.saveAccExempt=async(id)=>{
         const exempt=$('accexempt_'+id)?.checked;
