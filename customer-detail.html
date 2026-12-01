@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-12-02-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-02-02";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="live.js?v=6" defer></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
@@ -2285,7 +2285,8 @@ async function openAmend(oid){
     origQty:Number(i.quantity||1),
     origPrice:(i.unit_price!=null)?Number(i.unit_price):0,
     removed:false, isNew:false,
-    needsPrice: !(i.unit_price!=null && Number(i.unit_price)>0)
+    needsPrice: !(i.unit_price!=null && Number(i.unit_price)>0),
+    hasPrice: i.unit_price!=null          // a price is on record, even $0 for a free item
   }));
   AM.origContract = Number(o.contract_value||0);
 
@@ -2576,7 +2577,18 @@ async function saveAmend(){
   // If products changed, the value is the sum of the (now priced) lines.
   // If they didn't, keep the stored contract value untouched — recomputing from
   // unpriced lines would write $0 over a real balance.
-  const newV = productsChanged ? amNewValue() : Number(o.contract_value||0);
+  /* 2 Dec 2026 — A LINE CANCELLED BEFORE THE AMENDMENT STILL COUNTS AS A CHANGE.
+     "Cancel item" on the order takes a product off but leaves the contract total alone,
+     and this screen never shows cancelled lines — so it saw "no product change" and kept
+     the old total. Geoffrey Papeau: base ($750) cancelled, contract stayed at $6,520 while
+     the remaining lines came to $5,770. Now, when every remaining line has a price on record
+     and they no longer add up to the contract, the total follows the lines (shown in the
+     confirm box as old → new before anything is saved). Lines with no price on record are
+     left alone, exactly as before, so an unpriced old order can never be written down to $0. */
+  const allPriced = AM.lines.filter(l=>!l.removed).every(l=>l.hasPrice || l.isNew);
+  const linesDisagree = !productsChanged && allPriced
+                        && Math.abs(amNewValue() - Number(o.contract_value||0)) > 0.01;
+  const newV = (productsChanged || linesDisagree) ? amNewValue() : Number(o.contract_value||0);
 
   // Unpriced lines only matter when products changed — then a blank price would
   // write a wrong contract value. For a schedule-only edit the lines are untouched,
@@ -2605,7 +2617,7 @@ async function saveAmend(){
     ...removed.map(l=>"removed "+l.name),
     ...added.map(l=>"added "+l.name+(l.qty>1?(" × "+l.qty):"")),
     ...edited.map(l=>"changed "+l.name+" to "+l.qty+" × "+money(l.price))
-  ].join("; ") || "no product change";
+  ].join("; ") || (linesDisagree ? "contract total corrected to match the products (a line was cancelled earlier)" : "no product change");
   // Did anything about the SCHEDULE change? Entering a schedule on an order that
   // never had one is a real, saveable change even when no product moved.
   const amRefNow = (document.getElementById("amRef").value.trim().replace(/\D/g,"")) || null;
