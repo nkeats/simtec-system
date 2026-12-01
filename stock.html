@@ -151,6 +151,7 @@ function periodsBehindOf(o){
 }
 
 let ITEMS=[], MOVES=[], DELIVERED={}, COMMITTED={}, UNMATCHED={}, AS_OF=null;
+let ONHAND_DB={};   // 1 Dec: on hand per mattress/base from stock_against_commitments()
 let MATTRESS_NAMES=new Set(), MIX={};
 
 // Page past Supabase's 1000-row cap so no delivered order is ever missed.
@@ -220,12 +221,25 @@ async function load(){
     });
   });
 
+  /* 1 Dec 2026 — ON HAND FOR MATTRESSES AND BASES COMES FROM THE DATABASE, the same
+     stock_against_commitments() the Monday report uses, so the two can never disagree.
+     It counts part-deliveries (items out on an order not yet fully delivered) and never
+     deducts a line that was cancelled — the two faults this page's own sum had.
+     Protectors and anything else not in that function still use the sum below. */
+  ONHAND_DB={};
+  const {data:sac,error:sacErr}=await sb.rpc('stock_against_commitments');
+  if(sacErr) console.warn('stock_against_commitments:',sacErr.message);
+  (sac||[]).forEach(r=>{ ONHAND_DB[r.product]=Number(r.on_hand); });
+
   await loadUnpack();      // needs MATTRESS_NAMES + ITEMS, both set above
   render();
 }
 
 function movementSum(name){ return MOVES.filter(m=>m.product_name===name).reduce((s,m)=>s+(+m.qty||0),0); }
-function onHand(it){ return (+it.opening_qty||0)+movementSum(it.product_name)-(DELIVERED[it.product_name]||0); }
+function onHand(it){
+  if(Object.prototype.hasOwnProperty.call(ONHAND_DB,it.product_name)) return ONHAND_DB[it.product_name];
+  return (+it.opening_qty||0)+movementSum(it.product_name)-(DELIVERED[it.product_name]||0);
+}
 
 function renderForward(){
   const CATS=[['mattress','Mattresses'],['base','Bed bases'],['protector','Protectors']];
