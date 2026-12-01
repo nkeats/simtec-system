@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-11-28-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-02-01";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="live.js?v=6" defer></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
@@ -1826,7 +1826,11 @@ window.saveRem=async function(){
 };
 window.remDone=async function(rid){
   const r=REMS.find(x=>x.id===rid); if(!r) return;
-  const note=prompt("Mark done: "+r.title+"\n\nAnything to note? (optional)");
+  /* 2 Dec 2026: a separate yes/no first. The old single box ("Anything to note?") read like a
+     confirmation, so pressing Enter on it marked a reminder done by accident — Georgina Takimoana's
+     reminder was ticked off 7 seconds after it was made. Now nothing is marked done without a clear Yes. */
+  if(!confirm("Mark this reminder as DONE?\n\n"+r.title+"\n\nOK = it's done and comes off the list.   Cancel = leave it as it is.")) return;
+  const note=prompt("Done: "+r.title+"\n\nAnything to note? (optional — leave blank and press OK)");
   if(note===null) return;
   const {error}=await sb.rpc("complete_reminder",{p_id:rid,p_note:note.trim()||null});
   if(error){ reportClientError("complete a reminder", error); alert("Couldn't save: "+(error.message||error)); return; }
