@@ -130,6 +130,7 @@ function cleared(o,payAcct,pays,dishonours){
 }
 
 
+let ORDER_NOTE='';
 async function load(){
   $('state').style.display='';$('state').textContent='Loading run sheet…';
   const {data:rows,error}=await sb.rpc('driver_run_sheet',{p_date:RUN_DATE});
@@ -140,7 +141,23 @@ async function load(){
              items, product:items.map(i=>(i.qty>1?i.qty+'× ':'')+i.name).join(', ')||'—', time:r.delivery_time||'',
              job_type:r.job_type||'delivery', job_note:r.job_note||'', stop_id:r.stop_id||null };
   });
-  run.sort((x,y)=>suburb(x.address).localeCompare(suburb(y.address))||x.address.localeCompare(y.address));
+  /* 3 Dec 2026: this used to sort by SUBURB NAME A-Z, which mixed morning and afternoon
+     and ignored the driving order. The order now comes from run_sheet_order(): the built
+     run's own stop order (what the crew's iPad shows), or — before the run is built — the
+     same route rule the run planner uses (morning first, then afternoon, nearest stop next
+     from the yard). Anything it doesn't know about goes last, by suburb, and is flagged. */
+  const {data:ord,error:oe}=await sb.rpc('run_sheet_order',{p_date:RUN_DATE});
+  const byStop={}, byOrder={};
+  (ord||[]).forEach(o=>{ if(o.stop_id) byStop[o.stop_id]=o.seq; if(o.order_id && byOrder[o.order_id]==null) byOrder[o.order_id]=o.seq; });
+  const seqOf=r=>(r.stop_id && byStop[r.stop_id]!=null) ? byStop[r.stop_id] : (byOrder[r.id]!=null ? byOrder[r.id] : null);
+  run.forEach(r=>r.seq=seqOf(r));
+  run.sort((x,y)=>(x.seq==null)-(y.seq==null) || (x.seq||0)-(y.seq||0)
+                  || suburb(x.address).localeCompare(suburb(y.address)) || x.address.localeCompare(y.address));
+  ORDER_NOTE = oe ? '⚠ Could not work out the driving order ('+esc(oe.message)+') — listed by suburb.'
+             : !ord || !ord.length ? ''
+             : ord[0].source==='run' ? 'In the order of the planned run — the same order as the crew\'s iPad.'
+             : 'Suggested driving order: morning stops first, then afternoon, nearest stop next from the yard. The run for this day hasn\'t been built yet — if the office changes the order when it builds the run, reprint.';
+  if(!oe && run.some(r=>r.seq==null)) ORDER_NOTE += ' ⚠ Stops marked * could not be placed and are listed last.';
   render(run);
 }
 function render(run){
@@ -157,6 +174,7 @@ function render(run){
   $('head').innerHTML=`<div class="card mb-4" style="border-color:#c9a84c">
       <div class="lbl">${esc(dstr)}</div>
       <div class="text-2xl font-bold mt-1">${run.length-jobs} deliver${run.length-jobs===1?'y':'ies'}${jobs?` · ${jobs} truck job${jobs!==1?'s':''}`:''}</div>
+      ${ORDER_NOTE?`<div class="text-sm mt-2" style="color:#c9a84c">${ORDER_NOTE}</div>`:''}
       ${loadStr?`<div class="lbl mt-3">Load onto the truck</div><div class="text-slate-100 mt-1">${loadStr}</div>`:''}
       ${route?`<a class="act gold noprint mt-4" style="width:100%" href="${route}" target="_blank">🧭 Start route in Maps</a>`:''}
     </div>`;
@@ -164,7 +182,7 @@ function render(run){
   if(!run.length){$('list').innerHTML=`<div class="text-center text-slate-500 py-14">Nothing booked for this day.</div>`;}
   else $('list').innerHTML=run.map((r,i)=>`<div class="card mb-3">
       <div class="flex items-start gap-3">
-        <div class="num">${i+1}</div>
+        <div class="num">${i+1}${r.seq==null&&ORDER_NOTE.indexOf('could not be placed')>=0?'*':''}</div>
         <div class="flex-1 min-w-0">
           <div class="text-lg font-bold text-white">${jobTag(r)}${esc(r.name)}</div>
           <div class="text-lg text-slate-100 mt-1 leading-snug">${esc(r.address)||'<span class="text-slate-500">No address on file</span>'}</div>
