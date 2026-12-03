@@ -129,6 +129,7 @@ async function loadList(){
       <td>${u.role==="consultant" ? esc(u.consultant_name)||'<span class="muted">not linked</span>' : '<span class="muted">—</span>'}</td>
       <td><span class="badge ${u.active?"on":"off"}">${u.active?"Active":"Off"}</span></td>
       <td><button class="mini ghost" onclick="resendLink('${esc(u.email)}')">Resend link</button>
+        ${/@customers\.simtec\.local$/i.test(u.email||"")||!u.active ? "" : `<button class="mini ghost" onclick="textLink('${u.id}', this)">Text link</button>`}
         <button class="mini ghost" onclick="toggleActive('${u.id}', ${u.active?"false":"true"})">${u.active?"Deactivate":"Reactivate"}</button></td>
     </tr>`).join("");
   }catch(e){
@@ -181,6 +182,57 @@ async function resendLink(email){
     if(error) throw error;
     show("Fresh link sent to "+email+". Ask them to check their inbox (and spam). The link is valid for a limited time — reset promptly.", true);
   }catch(e){ show("Couldn't send link: "+(e.message||e), false); }
+}
+
+/* 3 Dec 2026 — "Text link": texts the person a one-time sign-in link, for when
+   our emails don't reach them (Ceejay Luciano's never arrived). The link is made
+   and sent by the staff-login-text function and NEVER comes back to this page.
+   Each new link cancels the last one, so the function refuses a second text
+   within 2 minutes. Every send is logged in staff_login_texts. */
+async function textCall(body){
+  const { data:{ session } } = await sb.auth.getSession();
+  const { data, error } = await sb.functions.invoke("staff-login-text", {
+    body, headers: { "x-user-token": session ? session.access_token : "" } });
+  if(error){
+    let m = error.message || "Request failed";
+    try{ const ctx = await error.context?.json?.(); if(ctx&&ctx.error) m = ctx.error; }catch(e){}
+    throw new Error(m);
+  }
+  if(data && data.error) throw new Error(data.error);
+  return data;
+}
+async function textLink(id, btn){
+  clearMsg();
+  btn.disabled = true;
+  try{
+    const p = await textCall({ action:"peek", id });
+    let mobile = p.mobile || "";
+    if(p.is_admin){
+      if(!mobile) throw new Error(p.name+" has no mobile on file, and an admin's mobile can't be added here.");
+      if(!confirm("Text a sign-in link to "+p.name+" on "+mobile+"?\n\nThe link signs them straight in and cancels any earlier link.")) return;
+    }else{
+      const typed = prompt("Text a sign-in link to "+p.name+".\n\nTheir mobile"+(mobile?" (on file — change it if it's wrong)":" (none on file yet — it will be saved)")+":", mobile);
+      if(typed===null) return;
+      mobile = typed.trim();
+      if(!mobile){ show("No mobile entered — nothing was sent.", false); return; }
+      if(!confirm("Text a sign-in link to "+p.name+" on "+mobile+"?\n\nThe link signs them straight in and cancels any earlier link.")) return;
+    }
+    const r = await textCall({ action:"send", id, mobile });
+    show("Sign-in link texted to "+r.name+" on "+r.to+". It can take up to 5 minutes to arrive (the text company checks links first). Ask them to tap it on their phone — it works once. Checking it arrives…", true);
+    watchText(r.message_id, r.name, r.to, 0);
+  }catch(e){ show("Couldn't text the link: "+e.message, false); }
+  finally{ btn.disabled = false; }
+}
+async function watchText(mid, name, to, n){
+  if(n >= 12) { show("The text to "+name+" ("+to+") is still waiting at the text company after 10 minutes. It may still arrive; if not, try Text link again.", false); return; }
+  setTimeout(async ()=>{
+    try{
+      const s = await textCall({ action:"status", message_id: mid });
+      if(s.state==="delivered") return show("✓ The sign-in link reached "+name+"'s phone ("+to+"). They tap it once and they're signed in.", true);
+      if(s.state==="failed") return show("✗ The text to "+name+" ("+to+") failed: "+(s.detail||"no reason given")+". Check the number and try again.", false);
+    }catch(e){ /* keep watching */ }
+    watchText(mid, name, to, n+1);
+  }, 50000);
 }
 
 // init
