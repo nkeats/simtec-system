@@ -445,7 +445,16 @@ async function renderReferrals(){
       '<div style="flex:1"><div style="font-weight:700">'+esc(r.referee_name||'')+'</div>'+
       '<div style="font-size:12px;color:var(--sub,#667)">'+esc(r.referee_mobile||'')+(r.referrer_name?(' \u00b7 referred by '+esc(r.referrer_name)):'')+'</div></div>'+
       '<button class="btn btn-gold" style="flex:0 0 auto" onclick="bookReferral(\''+r.id+'\')">Book</button>'+
+      '<button class="btn" style="flex:0 0 auto;margin-left:6px" onclick="referralNotInterested(\''+r.id+'\')">Not interested</button>'+
     '</div>').join('');
+}
+/* 7 Dec 2026 — contacted, but not interested: closes the referral (the office can reopen it). */
+async function referralNotInterested(id){
+  const why = prompt('Contacted, but not interested?\n\nAdd a short reason (optional):', '');
+  if(why===null) return;
+  const { error } = await sb.rpc('referral_not_interested', { p_ref:id, p_note:why||null });
+  if(error){ alert("Couldn't save: "+error.message); return; }
+  await renderReferrals();
 }
 async function bookReferral(id){
   const { data } = await sb.from('referrals').select('*').eq('id',id).maybeSingle();

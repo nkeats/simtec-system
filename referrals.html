@@ -37,7 +37,7 @@ select.asgnsel{background:#0f172a;border:1px solid #334155;color:#e2e8f0;border-
 
 <div class="max-w-6xl mx-auto p-6">
 
-  <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
+  <div class="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-6">
     <div class="stat" style="border-color:#b45309" onclick="setFilter('office')" id="fOffice">
       <div class="lbl" style="color:#fbbf24">With office</div>
       <div class="big" style="color:#fbbf24" id="cOffice">—</div>
@@ -53,6 +53,11 @@ select.asgnsel{background:#0f172a;border:1px solid #334155;color:#e2e8f0;border-
     <div class="stat" style="border-color:#15803d;background:#10241a" onclick="setFilter('converted')" id="fConverted">
       <div class="lbl" style="color:#86efac">Bought</div>
       <div class="big" style="color:#4ade80" id="cConv">—</div>
+    </div>
+    <!-- 7 Dec 2026: contacted, not interested -->
+    <div class="stat" style="border-color:#7f1d1d" onclick="setFilter('lost')" id="fLost">
+      <div class="lbl" style="color:#fca5a5">Not interested</div>
+      <div class="big" style="color:#fca5a5" id="cLost">—</div>
     </div>
     <div class="stat" onclick="setFilter('all')" id="fAll">
       <div class="lbl">All referrals</div>
@@ -99,7 +104,7 @@ let CONS=[], REFS=[], filter='office';
 const BADGES={
   new:['New','#78350f','#fbbf24'], assigned:['With consultant','#1e3a5f','#93c5fd'],
   booked:['Booked','#3b2f66','#c4b5fd'], converted:['Bought','#14532d','#86efac'],
-  rewarded:['Rewarded','#14532d','#4ade80'], lost:['Lost','#3a1414','#fca5a5']
+  rewarded:['Rewarded','#14532d','#4ade80'], lost:['Not interested','#3a1414','#fca5a5']
 };
 function badge(s){ const b=BADGES[s]||['—','#334155','#cbd5e1']; return `<span class="badge" style="background:${b[1]};color:${b[2]}">${b[0]}</span>`; }
 
@@ -163,13 +168,14 @@ function subsets(){
   const cons   = REFS.filter(r=>!done(r) && r.status==='assigned' && r.assigned_consultant_id);
   const booked = REFS.filter(r=>!done(r) && r.status==='booked');
   const conv   = REFS.filter(r=>done(r));
-  return {office,cons,booked,conv};
+  const lost   = REFS.filter(r=>!done(r) && r.status==='lost');
+  return {office,cons,booked,conv,lost};
 }
 
 function setFilter(f){ filter=f; render(); }
 
 function clockCell(r){
-  if(done(r)) return '<span class="text-slate-600">—</span>';
+  if(done(r) || r.status==='lost') return '<span class="text-slate-600">—</span>';
   if(r.status==='booked') return '<span class="clock" style="color:#c4b5fd">booked ✓</span>';
   if(!r.assigned_at) return '<span class="clock warn">waiting on office</span>';
   const d = r.days_left_with_consultant;
@@ -188,11 +194,11 @@ function rewardCell(r){
 }
 
 function render(){
-  const {office,cons,booked,conv}=subsets();
+  const {office,cons,booked,conv,lost}=subsets();
   $("cOffice").textContent=office.length; $("cCons").textContent=cons.length;
-  $("cBooked").textContent=booked.length; $("cConv").textContent=conv.length; $("cAll").textContent=REFS.length;
-  ['office','consultant','booked','converted','all'].forEach(f=>{
-    const el=$({office:'fOffice',consultant:'fCons',booked:'fBooked',converted:'fConverted',all:'fAll'}[f]);
+  $("cBooked").textContent=booked.length; $("cConv").textContent=conv.length; $("cLost").textContent=lost.length; $("cAll").textContent=REFS.length;
+  ['office','consultant','booked','converted','lost','all'].forEach(f=>{
+    const el=$({office:'fOffice',consultant:'fCons',booked:'fBooked',converted:'fConverted',lost:'fLost',all:'fAll'}[f]);
     el.classList.toggle('sel', filter===f);
   });
   let list, title;
@@ -200,6 +206,7 @@ function render(){
   else if(filter==='consultant'){ list=cons; title='With consultant'; }
   else if(filter==='booked'){ list=booked; title='Appointment booked'; }
   else if(filter==='converted'){ list=conv; title='Bought'; }
+  else if(filter==='lost'){ list=lost; title='Contacted — not interested'; }
   else { list=REFS; title='All referrals'; }
   $("listTitle").textContent=title;
 
@@ -217,8 +224,12 @@ function render(){
       const opts = '<option value="">— choose —</option>' +
         CONS.map(c=>`<option value="${c.id}"${c.id===chosen?' selected':''}>${esc(c.name)}</option>`).join("");
       action = `<select class="asgnsel">${opts}</select>`+
-               `<button class="asgn" onclick="assign('${r.id}', this.previousElementSibling)">${chosen?'Reassign':'Assign'}</button>`;
+               `<button class="asgn" onclick="assign('${r.id}', this.previousElementSibling)">${chosen?'Reassign':'Assign'}</button>`+
+               (done(r) ? '' : `<button class="asgn" style="margin-left:6px;background:#3a1414;color:#fca5a5" onclick="notInterested('${r.id}')">Not interested</button>`);
+    } else if(r.status==='lost' && !done(r)){
+      action = `<button class="asgn" onclick="reopenRef('${r.id}')">Reopen</button>`;
     }
+    const lostNote = r.status==='lost' ? ((String(r.notes||'').split('\n').filter(l=>/not interested/i.test(l)).pop())||'') : '';
     const returned = !!r.returned_to_office_at;
     return `<tr>
       <td class="font-medium text-slate-200">${esc(r.referee_name||'—')}
@@ -226,7 +237,7 @@ function render(){
       <td class="text-slate-400">${esc(r.referrer_name||'—')}</td>
       <td class="text-slate-300">${withCell}${returned?`<div class="text-xs text-slate-600" title="${esc((r.notes||'').trim())}">↩ came back from a consultant</div>`:''}</td>
       <td>${clockCell(r)}</td>
-      <td>${badge(r.status)}</td>
+      <td>${badge(r.status)}${lostNote?`<div class="text-xs text-slate-500" style="max-width:220px">${esc(lostNote)}</div>`:''}</td>
       <td>${rewardCell(r)}</td>
       <td class="text-slate-500">${fmtDate(r.created_at)}</td>
       <td>${action}</td>
@@ -244,6 +255,22 @@ async function assign(id, sel){
     .update({ assigned_consultant_id:cid, assigned_consultant_name:cname })
     .eq("id",id);
   if(error){ alert("Couldn't assign: "+error.message); return; }
+  await load();
+}
+
+/* 7 Dec 2026 — "contacted, but not interested". The database function checks who
+   may do it and writes the dated note; this page only asks for the reason. */
+async function notInterested(id){
+  const why = prompt('Contacted, but not interested.\n\nAdd a short reason (optional):', '');
+  if(why===null) return;
+  const { error } = await sb.rpc('referral_not_interested', { p_ref:id, p_note:why||null });
+  if(error){ alert("Couldn't save: "+error.message); return; }
+  await load();
+}
+async function reopenRef(id){
+  if(!confirm('Reopen this referral? It goes back to where it was (with the consultant, booked, or with the office).')) return;
+  const { error } = await sb.rpc('referral_reopen', { p_ref:id });
+  if(error){ alert("Couldn't reopen: "+error.message); return; }
   await load();
 }
 
