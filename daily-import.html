@@ -304,38 +304,32 @@ async function apply(){
     // 1. insert payments + refunds
     const payRows=uniqByKey([...p.newPaid.map(r=>({...r,result:"paid"})),...p.newRef.map(r=>({...r,result:"refund"}))]
       .map(r=>({payer_ref:r.payer,payment_date:r.trans,settlement_date:r.settle,amount:r.payamt,fees:r.fees,cleared:r.cleared,result:r.result,source:"ezidebit",dedup_key:r._key})));
-    if(payRows.length){ const {error}=await sb.from("sim_payments").insert(payRows); if(error) throw new Error("Payments: "+friendly(error)); }
+    let insertedOrderIds=[];
+    if(payRows.length){ const {data:ins,error}=await sb.from("sim_payments").insert(payRows).select("order_id"); if(error) throw new Error("Payments: "+friendly(error));
+      insertedOrderIds=(ins||[]).map(r=>r.order_id).filter(Boolean); }
 
     // 2. insert dishonours
     const disRows=uniqByKey(p.newDis.map(r=>({payer_ref:r.payer,dishonour_date:r.trans,settlement_date:r.settle,amount:r.payamt,failed_reason:r.reason||null,dedup_key:r._key})));
     if(disRows.length){ const {error}=await sb.from("sim_dishonours").insert(disRows); if(error) throw new Error("Dishonours: "+friendly(error)); }
 
-    // 3. Recompute balances FROM THE LEDGER, rather than adding to a running total.
-    //    Two numbers meaning the same thing always drift. sim_payments is the truth;
-    //    amount_paid_to_date is a cached copy of it and is rebuilt each import.
-    const touched={};   // payer_ref -> order
-    [...p.newPaid,...p.newRef].forEach(r=>{ const o=p.omap[r.payer]; if(o) touched[r.payer]=o; });
-    const refs=Object.keys(touched);
+    // 3. Refresh the paid figure FROM THE ONE DEFINITION (7 Dec 2026).
+    //    ⚠ This used to add up sim_payments BY PAYER REFERENCE here in the page and
+    //    write the sum into amount_paid_to_date. That is a second definition of
+    //    "paid", and it was wrong for any order with money from more than one place:
+    //    card (Stripe) and cash rows carry no payer ref, and a customer can have a
+    //    second Ezidebit reference — so the import set those balances too LOW, or
+    //    (for a payment under the second reference) left the order un-refreshed.
+    //    Found 7 Dec on Amanda Follas: a $26 debit under her second reference landed
+    //    on her order but her paid figure was never refreshed, and the self-test failed.
+    //    Now: every order a new row landed on (the database stamps order_id from either
+    //    reference) is handed to rebase_paid_totals(), which uses order_paid_total().
+    const touchedIds=[...new Set([...insertedOrderIds,
+      ...[...p.newPaid,...p.newRef].map(r=>p.omap[r.payer]&&p.omap[r.payer].id).filter(Boolean)])];
     let updated=0;
-    if(refs.length){
-      // pull every payment for those refs (paged; refunds carry a negative amount)
-      let all=[], from=0;
-      while(true){
-        const {data,error}=await sb.from("sim_payments")
-          .select("payer_ref,amount").in("payer_ref",refs).range(from,from+999);
-        if(error) throw new Error("Re-reading the ledger: "+error.message);
-        all=all.concat(data||[]);
-        if(!data || data.length<1000) break;
-        from+=1000;
-      }
-      const sums={}; all.forEach(r=>{ sums[r.payer_ref]=(sums[r.payer_ref]||0)+Number(r.amount||0); });
-      for(const ref of refs){
-        const o=touched[ref];
-        const total=Math.round((sums[ref]||0)*100)/100;
-        const {error}=await sb.from("sim_orders").update({amount_paid_to_date:total}).eq("id",o.id);
-        if(error) throw new Error("Updating balance: "+error.message);
-        updated++;
-      }
+    if(touchedIds.length){
+      const {data:n,error}=await sb.rpc("rebase_paid_totals",{p_order_ids:touchedIds});
+      if(error) throw new Error("Payments were saved, but refreshing the balances failed — tell Nigel: "+error.message);
+      updated=Number(n)||0;
     }
 
     const paidTotal=p.newPaid.reduce((s,r)=>s+r.payamt,0)+p.newRef.reduce((s,r)=>s+r.payamt,0);
