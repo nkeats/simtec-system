@@ -18,7 +18,8 @@
 <!-- data-one-consultant: this iPad belongs to the first consultant who signs in on it.
      Orders are written from here, so this is the only page that asks for the binding. -->
 <script src="auth.js?v=5" data-roles="admin,manager,office,consultant" data-one-consultant></script>
-<script>window.SIMTEC_BUILD="2026-11-27-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-07-01";</script>
+<!-- 7 Dec 2026: the 11 Nov payment redesign (order-app-test.html) made the live app at Nigel's request: deposit of any amount by card, cash, bank transfer or Ezidebit one-off, balance by Ezidebit or on delivery. -->
 <script>
 /* 21 Oct 2026 — TRAINING MODE (?training=1) IS THE WALKTHROUGH PLUS A TRAINER PANEL.
    It is the REAL app, so every page, field and button is exactly what the
@@ -167,6 +168,32 @@
   .note{background:#fff8e8;border:1px solid #f0dca8;color:#7a5b12;font-size:12px;padding:10px 12px;border-radius:10px;margin-bottom:16px;}
   .stub{font-size:11px;color:var(--warn);font-weight:600;}
   .hidden{display:none!important;}
+  /* ── 11 Nov 2026: the payment plan ─────────────────────────────────── */
+  .payq{font-size:15px!important;font-weight:800;margin-bottom:10px;display:flex;align-items:center;gap:8px;color:var(--ink)}
+  .payq .qn{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:13px;align-items:center;justify-content:center;flex:none}
+  .payblock{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+  .depamt{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .depamt .pct{background:#fff;color:var(--navy);border:1.5px solid var(--line);min-width:64px;font-size:15px}
+  .depamt .depor{color:var(--muted);font-size:13px}
+  .depamt input{width:150px;font-size:17px;font-weight:700;padding:9px 10px;border:1.5px solid var(--line);border-radius:10px}
+  .choice.off{opacity:.45;pointer-events:none}
+  .planbox{margin-top:18px;border:2px solid var(--navy);border-radius:14px;padding:14px 16px;background:#f4f7fb}
+  .planbox h4{margin:0 0 8px;font-size:15px;color:var(--navy)}
+  .planbox .pl{display:flex;justify-content:space-between;gap:10px;font-size:15px;padding:4px 0}
+  .planbox .pl b{white-space:nowrap}
+  .planbox .route{margin-top:10px;padding-top:10px;border-top:1px dashed #b9c6d8;font-size:14px;line-height:1.9}
+  .planbox .route .rs{display:inline-block;background:#fff;border:1.5px solid #b9c6d8;border-radius:16px;padding:1px 10px;font-weight:700;white-space:nowrap}
+  .planbox .warn{margin-top:8px;font-size:13px;color:#8a5a00}
+  .flowbanner:empty{display:none}
+  .flowbanner{border-radius:14px;padding:12px 14px;margin-bottom:14px;background:#13294b;color:#fff}
+  .flowbanner .fbh{font-size:17px;font-weight:800}
+  .flowbanner .fbl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .flowbanner .fbs{border-radius:14px;padding:3px 10px;font-size:13px;font-weight:700;background:rgba(255,255,255,.12);color:#cfd9e8}
+  .flowbanner .fbs.now{background:#fff;color:#13294b}
+  .flowbanner .fbs.done{background:#2e8b57;color:#fff}
+  .bankacct{display:inline-block;text-align:left;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:6px}
+  .bankacct div{font-size:15px;padding:3px 0}
+  .bankacct span{display:inline-block;width:86px;color:var(--muted);font-size:13px}
 </style>
 </head>
 <body>
@@ -971,45 +998,68 @@
 
     <!-- 6 PAYMENT -->
     <section class="step" data-step="6">
-      <h2 class="title">Payment method</h2>
-      <p class="sub">How is the customer paying?</p>
+      <h2 class="title">Payment</h2>
+      <p class="sub">Answer the questions in order. The plan at the bottom tells you exactly what happens after the customer signs.</p>
+      <!-- ⚠ 11 Nov 2026 — REBUILT AROUND ONE PLAN (Nigel: "so obvious that a 10 yr old
+           can understand and follow it"). Every route is the same three questions:
+             1. Is there a deposit, or is it paid in full, or neither?
+             2. How much, and how is it paid (card · cash · bank transfer · Ezidebit one-off)?
+             3. How is the rest paid (Ezidebit, or on delivery when the deposit is 50%+)?
+           The internal keys are unchanged so nothing downstream moves:
+             S.pay 'ezidebit' = no deposit · 'deposit50' = A DEPOSIT OF ANY SIZE (S.depAmt)
+             · 'full' = paid in full · 'finance'. -->
       <div class="card">
+        <div class="lab payq"><span class="qn">1</span> Is the customer paying anything up front?</div>
         <div class="choices three" id="payOption">
-          <div class="choice" data-val="full"><div class="ct">Paid in full</div><div class="cd">Bank transfer, card, or one Ezidebit payment.</div></div>
-          <div class="choice" data-val="deposit50"><div class="ct">50% deposit</div><div class="cd">Half by bank transfer, card or Ezidebit — balance by Ezidebit direct debit.</div></div>
-          <div class="choice" data-val="ezidebit"><div class="ct">Ezidebit</div><div class="cd">Direct debit set up after signing.</div></div>
+          <div class="choice" data-val="ezidebit"><div class="ct">No deposit</div><div class="cd">Ezidebit direct debit only — e.g. $35 a week.</div></div>
+          <div class="choice" data-val="deposit50"><div class="ct">A deposit</div><div class="cd">Part now (any amount), the rest by Ezidebit or on delivery.</div></div>
+          <div class="choice" data-val="full"><div class="ct">Pay in full</div><div class="cd">The whole amount — no ongoing payments.</div></div>
           <!-- 20 Oct 2026: shown only when finance_available() says yes for this login -->
           <div class="choice hidden" id="payFinanceChoice" data-val="finance"><div class="ct">Finance — <span class="finProv">MTF Finance</span></div><div class="cd">Application emailed to the finance company. If they say Ezidebit, it is set up on the iPad as normal.</div></div>
         </div>
 
         <!-- Deposit-method sub-panel: only for 50% deposit. The consultant chooses
              on every sale — payment during the cooling-off period is permitted. -->
-        <div id="depositMethodBox" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line);">
-          <div class="lab" style="margin-bottom:8px;">How is the 50% deposit collected?</div>
-          <div id="depMethodUnsol" class="note hidden" style="background:#fff8e8;border-color:#f0dca8;color:#7a5b12;">
-            <b>Deposit by Ezidebit.</b> The 50% deposit is collected by <b>Ezidebit as a one-off payment</b> scheduled after the cooling-off period. Set this on the next step.
+        <!-- DEPOSIT: how much, how it is paid, how the rest is paid -->
+        <div id="depositMethodBox" class="hidden payblock">
+          <div class="lab payq"><span class="qn">2</span> How much is the deposit?</div>
+          <div class="depamt">
+            <button type="button" class="btn-sm pct" onclick="depSetPct(10)">10%</button>
+            <button type="button" class="btn-sm pct" onclick="depSetPct(20)">20%</button>
+            <button type="button" class="btn-sm pct" onclick="depSetPct(50)">50%</button>
+            <span class="depor">or type it:</span>
+            <input type="number" id="depAmt" inputmode="decimal" min="1" step="0.01" placeholder="$ amount" oninput="depTyped()">
           </div>
-          <div id="depMethodSol" class="choices hidden">
-            <div class="choice sel" data-val="ezidebit"><div class="ct">Ezidebit one-off</div><div class="cd">50% taken as a single Ezidebit payment.</div></div>
-            <div class="choice" data-val="bank"><div class="ct">Bank transfer</div><div class="cd">50% paid by direct deposit now; proof shown to consultant.</div></div>
-            <!-- 21 Oct 2026: card at the payment step (Nigel: "The stripe payment should be offered at this point, not at the very end") -->
-            <div class="choice" data-val="card"><div class="ct">Card</div><div class="cd">50% paid by card now, on Stripe's secure page, straight after signing.</div></div>
+          <div id="depAmtNote" class="sub" style="margin-top:6px"></div>
+
+          <div class="lab payq" style="margin-top:16px"><span class="qn">3</span> How is the deposit paid?</div>
+          <div id="depMethodSol" class="choices two">
+            <div class="choice" data-val="card"><div class="ct">💳 Card — now</div><div class="cd">The customer pays on Stripe's secure page on this iPad, straight after signing.</div></div>
+            <div class="choice" data-val="cash"><div class="ct">💵 Cash — now</div><div class="cd">You count the cash with the customer and record it on the iPad.</div></div>
+            <div class="choice" data-val="bank"><div class="ct">🏦 Bank transfer — now</div><div class="cd">The customer transfers it now and shows you, or screenshots it to the office.</div></div>
+            <div class="choice" data-val="ezidebit"><div class="ct">🗓 Ezidebit one-off</div><div class="cd">Taken by direct debit as one payment, about 7 days from now.</div></div>
+          </div>
+
+          <div class="lab payq" style="margin-top:16px"><span class="qn">4</span> How is the rest paid?</div>
+          <div id="restSol" class="choices two">
+            <div class="choice" data-val="ezidebit"><div class="ct">🗓 Ezidebit direct debit</div><div class="cd">Weekly, fortnightly or monthly — set on the Ezidebit page.</div></div>
+            <div class="choice" data-val="delivery"><div class="ct">🚚 On delivery</div><div class="cd">Paid in full before the bed is unloaded. Only with a deposit of 50% or more.</div></div>
           </div>
         </div>
 
-        <!-- Full-payment method sub-panel: the consultant chooses on every sale.
-             Payment during the cooling-off period is permitted. -->
-        <div id="fullMethodBox" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line);">
-          <div class="lab" style="margin-bottom:8px;">How is the full amount collected?</div>
-          <div id="fullMethodUnsol" class="note hidden" style="background:#fff8e8;border-color:#f0dca8;color:#7a5b12;">
-            <b>Paid in full by Ezidebit.</b> The full amount is collected by <b>Ezidebit as a single one-off payment</b> scheduled about 7 days out. Set the amount and date on the next step.
-          </div>
-          <div id="fullMethodSol" class="choices hidden">
-            <div class="choice sel" data-val="bank"><div class="ct">Bank transfer</div><div class="cd">Paid in full by direct deposit now; proof shown to consultant.</div></div>
-            <div class="choice" data-val="ezidebit"><div class="ct">Ezidebit one-off</div><div class="cd">Full amount as a single Ezidebit payment.</div></div>
-            <div class="choice" data-val="card"><div class="ct">Card</div><div class="cd">Full amount by card now, on Stripe's secure page, straight after signing.</div></div>
+        <!-- PAID IN FULL: how it is paid -->
+        <div id="fullMethodBox" class="hidden payblock">
+          <div class="lab payq"><span class="qn">2</span> How is the full amount paid?</div>
+          <div id="fullMethodSol" class="choices two">
+            <div class="choice" data-val="card"><div class="ct">💳 Card — now</div><div class="cd">The customer pays on Stripe's secure page on this iPad, straight after signing.</div></div>
+            <div class="choice" data-val="cash"><div class="ct">💵 Cash — now</div><div class="cd">You count the cash with the customer and record it on the iPad.</div></div>
+            <div class="choice" data-val="bank"><div class="ct">🏦 Bank transfer — now</div><div class="cd">The customer transfers it now and shows you, or screenshots it to the office.</div></div>
+            <div class="choice" data-val="ezidebit"><div class="ct">🗓 Ezidebit one-off</div><div class="cd">Taken by direct debit as one payment, about 7 days from now.</div></div>
           </div>
         </div>
+
+        <!-- THE PLAN — rebuilt on every tap, in plain words -->
+        <div id="planBox" class="planbox hidden"></div>
 
 
         <!-- ⚠ FINANCE (20 Oct 2026). Hidden on every iPad unless finance_available()
@@ -1097,6 +1147,7 @@
          The money is only counted as paid when Stripe's webhook has recorded it —
          this page asks the database, it never takes the consultant's word for it. -->
     <section class="step" data-step="11">
+      <div class="flowbanner" id="fb11"></div>
       <h2 class="title">Card payment</h2>
       <p class="sub" id="cardStepSub">Take the payment by card now.</p>
       <div class="card" style="text-align:center">
@@ -1119,15 +1170,94 @@
         <h3 style="margin-top:0">Card didn't go through?</h3>
         <p class="sub" style="margin-top:-4px">Choose another way to take this payment. The order is already saved — nothing is lost.</p>
         <div class="choices" id="cardAltChoices">
-          <div class="choice" data-val="bank"><div class="ct">Bank transfer</div><div class="cd">Customer pays by direct deposit now; proof shown to you.</div></div>
-          <div class="choice" data-val="ezidebit"><div class="ct">Ezidebit one-off</div><div class="cd">Taken as a single Ezidebit payment on the next page.</div></div>
+          <div class="choice" data-val="cash"><div class="ct">💵 Cash</div><div class="cd">The customer pays cash now — you record it on the next page.</div></div>
+          <div class="choice" data-val="bank"><div class="ct">🏦 Bank transfer</div><div class="cd">The customer transfers it now and shows you, on the next page.</div></div>
+          <div class="choice" data-val="ezidebit"><div class="ct">🗓 Ezidebit one-off</div><div class="cd">Taken as a single Ezidebit payment, set up on the Ezidebit page.</div></div>
         </div>
-        <p class="sub" style="margin:10px 0 0;">Bank account for direct deposits: Simtec Therapeutic Limited · BNZ 02-0200-0352393-000</p>
+      </div>
+    </section>
+
+    <!-- 12 CASH (11 Nov 2026) — cash is now chosen on the Payment step and taken HERE,
+         in the flow, before Ezidebit — so Ezidebit is set up for what is left. It used
+         to sit on the Done screen, after Ezidebit had already been set for the full amount. -->
+    <section class="step" data-step="12">
+      <div class="flowbanner" id="fb12"></div>
+      <h2 class="title">Cash payment</h2>
+      <p class="sub">Count the cash with the customer, then record it.</p>
+      <div class="card" style="text-align:center">
+        <div class="lab" id="cashStepWhat">Cash to collect</div>
+        <div id="cashStepAmt" style="font-size:34px;font-weight:800;margin:6px 0 4px;color:var(--navy)">$0.00</div>
+        <div class="sub" id="cashStepWhy" style="margin:0 auto 14px;max-width:460px"></div>
+        <div id="cashStepTake">
+          <!-- ⚠ STARTS EMPTY ON PURPOSE (13 Aug rule): cash has no gateway and no receipt,
+               so the figure is what the consultant counted and typed — never assumed. -->
+          <div class="lab" style="margin-bottom:6px">Type the amount you have counted</div>
+          <input id="cashStepIn" type="number" inputmode="decimal" min="1" step="0.01"
+                 style="width:190px;text-align:center;font-size:20px;font-weight:700;padding:10px;border:1.5px solid var(--line);border-radius:10px" placeholder="$ counted">
+          <div><button type="button" class="btn next" id="cashStepBtn" style="max-width:320px;margin:14px auto 0;display:block;background:#1c6b34" onclick="cashStepRecord()">Record cash received</button></div>
+          <div id="cashStepMsg" class="sub" style="margin-top:10px;min-height:18px"></div>
+        </div>
+        <div id="cashStepDone" class="hidden" style="margin-top:6px;padding:14px;border-radius:12px;background:#f4fbf6;border:1px solid #bcdcc4">
+          <b style="color:#1c6b34;font-size:16px">✅ Cash recorded</b>
+          <div class="sub" id="cashStepDoneMsg" style="margin-top:4px;color:#2f6b53"></div>
+        </div>
+      </div>
+      <div class="card" id="cashStepAlt">
+        <h3 style="margin-top:0">Customer can't pay cash after all?</h3>
+        <p class="sub" style="margin-top:-4px">Choose another way. The order is already saved — nothing is lost.</p>
+        <div class="choices" id="cashAltChoices">
+          <div class="choice" data-val="card"><div class="ct">💳 Card</div><div class="cd">On Stripe's secure page, on the next page.</div></div>
+          <div class="choice" data-val="bank"><div class="ct">🏦 Bank transfer</div><div class="cd">The customer transfers it now and shows you.</div></div>
+          <div class="choice" data-val="ezidebit"><div class="ct">🗓 Ezidebit one-off</div><div class="cd">Set up on the Ezidebit page.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 13 BANK TRANSFER (11 Nov 2026) — Nigel: the customer must "show or send screen shot
+         to office". Either a photo of their banking screen goes with the order, or the
+         consultant confirms the customer is sending the screenshot to the office. -->
+    <section class="step" data-step="13">
+      <div class="flowbanner" id="fb13"></div>
+      <h2 class="title">Bank transfer</h2>
+      <p class="sub">Ask the customer to transfer this now, on their phone.</p>
+      <div class="card" style="text-align:center">
+        <div class="lab" id="bankStepWhat">Amount to transfer</div>
+        <div id="bankStepAmt" style="font-size:34px;font-weight:800;margin:6px 0 4px;color:var(--navy)">$0.00</div>
+        <div class="bankacct">
+          <div><span>To</span><b>Simtec Therapeutic Limited</b></div>
+          <div><span>Account</span><b>02-0200-0352393-000</b> (BNZ)</div>
+          <div><span>Reference</span><b id="bankStepRef">—</b></div>
+        </div>
+        <div class="sub" id="bankStepWhy" style="margin:10px auto 0;max-width:460px"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Show the office it has been paid — do ONE of these</h3>
+        <div id="bankProofTake">
+          <label class="btn next" style="display:block;max-width:360px;margin:6px auto 0;text-align:center;cursor:pointer">
+            📷 Take a photo of the customer's banking screen
+            <input type="file" id="bankProofFile" accept="image/*" capture="environment" style="display:none" onchange="bankProofPhoto(this)">
+          </label>
+          <div id="bankProofThumb" class="hidden" style="text-align:center;margin-top:10px"></div>
+          <div style="text-align:center;margin:12px 0 6px;color:var(--muted);font-weight:700">— or —</div>
+          <label class="ack" style="border-bottom:none"><input type="checkbox" id="bankProofSent" onchange="bankProofSentChanged()">
+            <span class="txt"><b>The customer is sending a screenshot of the transfer to the office.</b> The office checks it has arrived before delivery is booked.</span></label>
+        </div>
+        <div id="bankProofMsg" class="sub" style="margin-top:8px;min-height:18px"></div>
+      </div>
+      <div class="card" id="bankStepAlt">
+        <h3 style="margin-top:0">Customer can't transfer now?</h3>
+        <p class="sub" style="margin-top:-4px">Choose another way. The order is already saved — nothing is lost.</p>
+        <div class="choices" id="bankAltChoices">
+          <div class="choice" data-val="card"><div class="ct">💳 Card</div><div class="cd">On Stripe's secure page, on the next page.</div></div>
+          <div class="choice" data-val="cash"><div class="ct">💵 Cash</div><div class="cd">Count it and record it on the next page.</div></div>
+          <div class="choice" data-val="ezidebit"><div class="ct">🗓 Ezidebit one-off</div><div class="cd">Set up on the Ezidebit page.</div></div>
+        </div>
       </div>
     </section>
 
     <!-- 8 EZIDEBIT -->
     <section class="step" data-step="8">
+      <div class="flowbanner" id="fb8"></div>
       <h2 class="title">Ezidebit direct debit</h2>
       <p class="sub">Set the schedule, then hand the iPad to the customer: they enter their own bank details, tick the agreement and submit.</p>
       <div class="note"><b>Failed payment fee:</b> Simtec charges nothing when a payment is declined or returned. However, <b>Ezidebit charges the customer $11.50</b> directly for each failed payment. Please make sure the customer understands this before signing.</div>
@@ -1879,7 +2009,7 @@ async function bootLists(){
                     CONSULTANTS_ERR || 'the list came back empty; no error was raised');
 }
 if(document.readyState!=='loading') bootLists(); else document.addEventListener('DOMContentLoaded', bootLists);
-const S = { step:0, saleType:'', pay:'', depositMethod:'ezidebit', fullMethod:'bank', a2:false, products:[], referralId:null, emailVerified:false, sentCode:null, tncRead:false, idPhotos:{A1:[],A2:[]},
+const S = { step:0, saleType:'', pay:'', depositMethod:'', fullMethod:'', depAmt:0, restMethod:'', cashDone:false, bankProof:null, a2:false, products:[], referralId:null, emailVerified:false, sentCode:null, tncRead:false, idPhotos:{A1:[],A2:[]},
             /* "No ID available" exit per applicant: null, or {reason, other, at}. Cleared the moment a photo is added. */
             idMissing:{A1:null,A2:null},
             /* TEMPORARY 13 Aug 2026 — set only by the red "Ezidebit won't accept it" button on step 8. */
@@ -1888,14 +2018,25 @@ const S = { step:0, saleType:'', pay:'', depositMethod:'ezidebit', fullMethod:'b
             cardPaidOk:false, cardOpened:false, cardUrl:null, cardPaid:0, cardSwitched:false,   /* 21 Oct: the card step */
             /* ⚠ ONE PAIR OF IDS PER ORDER, MINTED ONCE — see orderIds(). */
             orderIds:null };
-const STEP_LABELS = ['Start','Products','Details','Referees','Terms','ID','Payment','Sign','Ezidebit','Done','Finance','Card'];   /* 10 = Finance (20 Oct) · 11 = Card (21 Oct) */
+const STEP_LABELS = ['Start','Products','Details','Referees','Terms','ID','Payment','Sign','Ezidebit','Done','Finance','Card','Cash','Bank transfer'];   /* 10 = Finance (20 Oct) · 11 = Card (21 Oct) · 12 = Cash, 13 = Bank transfer (11 Nov) */
 
+/* 11 Nov 2026 — THE ROUTE FOLLOWS THE PLAN. Money taken today (card, cash or bank
+   transfer) is taken straight after signing, BEFORE Ezidebit, so Ezidebit is only ever
+   set up for what is left. */
+function upfrontHow(){ return S.pay==='full' ? S.fullMethod : (S.pay==='deposit50' ? S.depositMethod : ''); }
+function needsEziStep(){
+  if(S.pay==='ezidebit') return true;
+  if(S.pay==='full') return S.fullMethod==='ezidebit';
+  if(S.pay==='deposit50') return S.depositMethod==='ezidebit' || S.restMethod!=='delivery';
+  return false;
+}
 function visibleSteps(){
   let arr=[0,1,2,3,4,5,6,7];
-  if(cardStepNeeded()) arr.push(11);    /* 21 Oct: card is taken straight after signing, BEFORE Ezidebit */
-  // Ezidebit step is needed both for a full direct-debit AND for a 50% deposit
-  // (the remaining 50% is collected by direct debit).
-  if(S.pay==='ezidebit' || S.pay==='deposit50' || (S.pay==='full' && S.fullMethod==='ezidebit')) arr.push(8);
+  const how=upfrontHow();
+  if(how==='card') arr.push(11);
+  if(how==='cash') arr.push(12);
+  if(how==='bank') arr.push(13);
+  if(needsEziStep()) arr.push(8);
   if(S.pay==='finance') arr.push(10);   /* 20 Oct: finance — only reachable when finance_available() said yes */
   arr.push(9);
   return arr;
@@ -1917,15 +2058,19 @@ function showStep(ds){
   const back=document.getElementById('backBtn'), next=document.getElementById('nextBtn');
   back.style.visibility=(ds===visibleSteps()[0])?'hidden':'visible';
   next.classList.remove('hidden'); back.classList.remove('hidden');
-  if(ds===7){ next.textContent=cardStepNeeded()?'Submit & take card payment':((S.pay==='ezidebit'||S.pay==='deposit50')?'Submit & set up Ezidebit':(S.pay==='finance'?'Submit & go to finance':'Submit order')); next.className='btn submit'; }
-  else if(ds===11){ next.textContent=(visibleSteps().indexOf(8)>-1)?'Next — set up Ezidebit':'Finish'; next.className='btn submit'; }
-  else if(ds===8){ next.textContent='Finish'; next.className='btn submit'; }
+  /* 11 Nov: every button says where it goes next, in plain words */
+  if(ds===7){ const n=stepAfter(7); next.textContent = n===10 ? 'Submit & go to finance' : (n===9 ? 'Submit order' : 'Submit order — next: '+NEXT_NAME[n]); next.className='btn submit'; }
+  else if(ds===11||ds===12||ds===13){ const n=stepAfter(ds); next.textContent = n===9 ? 'Finish order ✓' : 'Next: '+NEXT_NAME[n]+' →'; next.className='btn submit'; }
+  else if(ds===8){ next.textContent='Finish order ✓'; next.className='btn submit'; }
   else if(ds===9){ next.classList.add('hidden'); back.classList.add('hidden'); }
   else { next.textContent='Next'; next.className='btn next'; }
   const park=document.getElementById('parkBtn'); if(park) park.style.display=(ds===9)?'none':'';
   if(ds===0) renderParked();
-  if(ds===6) updateDepositMethodUI();
+  if(ds===6){ updateDepositMethodUI(); updateFullMethodUI(); }
   if(ds===7) buildReview();
+  if(ds===8||ds===11||ds===12||ds===13) renderFlowBanner(ds);
+  if(ds===12) cashStepEnter();
+  if(ds===13) bankStepEnter();
   if(ds===8){ setEziDefaults(); computeEziBalance(); }
   if(ds===9) finalizeOrder();   // saved order reached Done → regen PDF w/ schedule, push GHL + welcome email
   if(ds===9 && S.pay==='finance') finDoneUi();   /* 20 Oct: finance wording on the Done screen */
@@ -2024,7 +2169,7 @@ async function validateStep(ds){
        because a sale paid in full has no ongoing plan to collect. "Solicited" only
        appeared because an unsolicited sale could not take money on the day, which
        is no longer how we operate. So the exemption is now the full payment itself. */
-    const exempt = (S.pay === 'full' && (S.fullMethod === 'bank' || S.fullMethod === 'card'));   /* 21 Oct: card added */
+    const exempt = (S.pay === 'full' && ['bank','card','cash'].includes(S.fullMethod));   /* 21 Oct: card added · 11 Nov: cash */
     /* TEMPORARY 13 Aug 2026 — see the red panel at the end of step 8. A
        consultant who has genuinely been refused by the Ezidebit form can
        finish the order without a direct debit; it goes to the office with a
@@ -2054,8 +2199,17 @@ async function validateStep(ds){
       return false;
     }
   }
-  if(ds===6){ if(!S.pay){alert('Select a payment method.');return false;}
-    if(S.pay==='finance' && !finValidate()) return false; }   /* 20 Oct: DOB, ID, consent for every applicant */
+  if(ds===6){ if(!S.pay){alert('Question 1: tap No deposit, A deposit or Pay in full.');return false;}
+    if(S.pay==='finance' && !finValidate()) return false;   /* 20 Oct: DOB, ID, consent for every applicant */
+    const why=payPlanProblem(); if(why){ alert(why); return false; } }
+  if(ds===12 && !S.cashDone){
+    alert('The cash has not been recorded yet.\n\nCount it with the customer, type the amount and tap "Record cash received".\n\nCustomer can\'t pay cash? Choose another way at the bottom of this page.');
+    return false;
+  }
+  if(ds===13 && !S.bankProof){
+    alert('Show the office the transfer has been paid.\n\nEither take a photo of the customer\'s banking screen, or tick that the customer is sending a screenshot to the office.');
+    return false;
+  }
   if(ds===7){ if(isBlank('sigA1')){alert('Applicant 1 must sign.');return false;} if(S.a2&&isBlank('sigA2')){alert('Applicant 2 must sign.');return false;} }
   return true;
 }
@@ -2067,7 +2221,7 @@ const val=id=>document.getElementById(id).value.trim();
    finished with the order still saying "weekly direct debit" and no note. After
    the save these choices are locked; the way out of a refused form is the red
    box, which tells the office. */
-const LOCKED_AFTER_SAVE = ['payOption','depMethodSol','fullMethodSol','saleType'];
+const LOCKED_AFTER_SAVE = ['payOption','depMethodSol','fullMethodSol','restSol','saleType'];
 function bindChoices(wrapId, cb){
   document.querySelectorAll('#'+wrapId+' .choice').forEach(c=>c.onclick=()=>{
     if(S.orderId && LOCKED_AFTER_SAVE.includes(wrapId) && !c.classList.contains('sel')){
@@ -2190,38 +2344,138 @@ async function checkStanding(m){
   }catch(e){ box.classList.add('hidden'); }
 }
 bindChoices('payOption', v=>{ S.pay=v; updateDepositMethodUI(); updateFullMethodUI(); renderSteps(); });
-bindChoices('depMethodSol', v=>{ S.depositMethod=v; });
+bindChoices('depMethodSol', v=>{ S.depositMethod=v; renderPlan(); renderSteps(); });
+bindChoices('restSol', v=>{ S.restMethod=v; renderPlan(); renderSteps(); });
+bindChoices('fullMethodSol', v=>{ S.fullMethod=v; renderPlan(); renderSteps(); });
 
-// Show the 50%-deposit collection method. No longer locked by sale type —
-// the consultant picks bank transfer or Ezidebit on every sale.
+/* ══ 11 NOV 2026 — THE PAYMENT PLAN ═══════════════════════════════════════════
+   [stated] Nigel: consultants get confused whenever a sale is not "order, then
+   Ezidebit at $35 a week" — make it "so obvious that a 10 yr old can understand".
+   Every route is now the same short list of questions, and a plain-English plan
+   underneath shows what will happen and in what order. Rules from Nigel, 11 Nov:
+     · a deposit can be ANY amount (under 50% → delivery after 5 Ezidebit payments);
+     · the rest can be paid ON DELIVERY only when the deposit is 50% or more;
+     · a deposit may be taken during the cooling-off period — refunded if they cancel;
+     · a bank transfer is shown to the consultant (photo) or screenshotted to the office.
+   ⚠ Money taken today is taken BEFORE Ezidebit, and eziTotal() takes it off, so
+     Ezidebit can never again be set to collect the full price on top of a deposit
+     (April Wana, 31 Oct: $570 by bank, Ezidebit set for the whole $5,770). */
+const NEXT_NAME = {11:'take the card payment', 12:'record the cash', 13:'the bank transfer', 8:'set up Ezidebit', 9:'finish', 10:'finance'};
+function stepAfter(ds){ const v=visibleSteps(); const i=v.indexOf(ds); return i>-1 ? v[i+1] : null; }
+function payLocked(){ return !!S.orderId; }
+function depAmount(){
+  if(S.pay!=='deposit50') return 0;
+  return S.depAmt>0 ? S.depAmt : 0;
+}
+function depPct(){ const g=eziGross(); return g>0 ? (depAmount()/g)*100 : 0; }
+function upfrontAmt(){
+  if(S.pay==='full') return Math.round(eziGross()*100)/100;
+  if(S.pay==='deposit50') return depAmount();
+  return 0;
+}
+function depSetPct(p){
+  if(payLocked()){ alert('This order is already saved, so the deposit cannot be changed here.'); return; }
+  S.depAmt=Math.round(eziGross()*p)/100;
+  const inp=document.getElementById('depAmt'); if(inp) inp.value=S.depAmt.toFixed(2);
+  renderPlan(); renderSteps();
+}
+function depTyped(){
+  const inp=document.getElementById('depAmt');
+  if(payLocked()){ if(inp) inp.value=S.depAmt?S.depAmt.toFixed(2):''; return; }
+  S.depAmt=Math.round((Number(inp && inp.value)||0)*100)/100;
+  renderPlan(); renderSteps();
+}
+/* What is wrong with the answers, in words the consultant can act on — or '' */
+function payPlanProblem(){
+  const g=eziGross();
+  if(S.pay==='deposit50'){
+    const d=depAmount();
+    if(!(d>0)) return 'Question 2: how much is the deposit? Tap 10%, 20% or 50%, or type the amount.';
+    if(d>=g-0.005) return 'The deposit is the whole amount. Choose "Pay in full" in question 1 instead.';
+    if(!S.depositMethod) return 'Question 3: how is the deposit paid — card, cash, bank transfer or Ezidebit one-off?';
+    if(!S.restMethod) return 'Question 4: how is the rest paid — Ezidebit or on delivery?';
+    if(S.restMethod==='delivery' && depPct()<49.995) return 'The rest can only be paid on delivery when the deposit is 50% or more. Raise the deposit to '+money(Math.ceil(g*50)/100)+', or choose Ezidebit for the rest.';
+    if(S.depositMethod==='card' && d<10) return 'Card payments must be $10 or more. Choose cash or bank transfer for this deposit.';
+  }
+  if(S.pay==='full'){
+    if(!S.fullMethod) return 'Question 2: how is the full amount paid — card, cash, bank transfer or Ezidebit one-off?';
+  }
+  return '';
+}
+function renderPlan(){
+  const box=document.getElementById('planBox'); if(!box) return;
+  // question 4: "on delivery" only with a 50%+ deposit
+  const rd=document.querySelector('#restSol .choice[data-val="delivery"]');
+  const canDel = depPct()>=49.995;
+  if(rd){ rd.classList.toggle('off', !canDel);
+          rd.querySelector('.cd').textContent = canDel ? 'Paid in full before the bed is unloaded.'
+                                                       : 'Only with a deposit of 50% or more.'; }
+  if(!canDel && S.restMethod==='delivery' && !payLocked()){ S.restMethod=''; }
+  document.querySelectorAll('#restSol .choice').forEach(c=>c.classList.toggle('sel', c.dataset.val===S.restMethod));
+  const note=document.getElementById('depAmtNote');
+  if(note){
+    const d=depAmount(), g=eziGross();
+    note.innerHTML = (S.pay==='deposit50' && d>0)
+      ? '<b>'+money(d)+'</b> is <b>'+depPct().toFixed(0)+'%</b> of the '+money(g)+' order. '
+        + (depPct()>=49.995 ? 'Delivery can be booked once the deposit is in.'
+                            : 'Under 50%: delivery is booked after <b>5 Ezidebit payments</b> in a row.')
+      : '';
+  }
+  if(!S.pay || S.pay==='finance'){ box.classList.add('hidden'); box.innerHTML=''; return; }
+  box.classList.remove('hidden');
+  const g=eziGross(), HOW={card:'by card, today', cash:'in cash, today', bank:'by bank transfer, today', ezidebit:'by Ezidebit, in about 7 days'};
+  const line=(l,r)=>'<div class="pl"><span>'+l+'</span><b>'+r+'</b></div>';
+  let html='<h4>The plan</h4>';
+  const problem=payPlanProblem();
+  if(S.pay==='ezidebit'){
+    html+=line('Paid up front','Nothing');
+    html+=line('Ezidebit direct debit', money(g)+' — you set the weekly amount');
+  } else if(S.pay==='full'){
+    html+=line('Paid in full', S.fullMethod ? money(g)+' '+HOW[S.fullMethod] : '—');
+    html+=line('After that','Nothing more to pay');
+  } else {
+    const d=depAmount();
+    html+=line('Deposit', d>0 ? money(d)+(S.depositMethod?' '+HOW[S.depositMethod]:'') : '—');
+    html+=line('The rest', d>0 ? money(g-d)+(S.restMethod==='delivery'?' on delivery, before unloading':(S.restMethod==='ezidebit'?' by Ezidebit direct debit':'')) : '—');
+  }
+  if(problem){ html+='<div class="warn">⚠ '+esc(problem)+'</div>'; }
+  else {
+    const NAME={7:'✍️ Sign', 11:'💳 Card '+money(upfrontAmt()), 12:'💵 Cash '+money(upfrontAmt()), 13:'🏦 Bank transfer '+money(upfrontAmt()), 8:'🗓 Ezidebit '+money(eziTotal()), 9:'✅ Done', 10:'Finance'};
+    const route=visibleSteps().filter(x=>x>=7).map(x=>'<span class="rs">'+NAME[x]+'</span>').join(' → ');
+    html+='<div class="route"><b>After the customer signs:</b><br>'+route+'</div>';
+  }
+  box.innerHTML=html;
+}
+/* The bar across the top of every money page: where you are, and what is left */
+function renderFlowBanner(ds){
+  const el=document.getElementById('fb'+ds); if(!el) return;
+  const steps=visibleSteps().filter(x=>x>=7 && x!==10);
+  const i=steps.indexOf(ds);
+  const NAME={7:'Sign', 11:'Card', 12:'Cash', 13:'Bank transfer', 8:'Ezidebit', 9:'Done'};
+  const TITLE={11:'Take the card payment — '+money(upfrontAmt()), 12:'Collect the cash — '+money(upfrontAmt()),
+               13:'Bank transfer — '+money(upfrontAmt()), 8:'Set up Ezidebit — '+money(eziTotal())};
+  el.innerHTML='<div class="fbh">Step '+(i+1)+' of '+steps.length+': '+esc(TITLE[ds]||STEP_LABELS[ds])+'</div>'
+    + '<div class="fbl">'+steps.map((x,k)=>'<span class="fbs'+(k<i?' done':(k===i?' now':''))+'">'+(k<i?'✓ ':'')+NAME[x]+'</span>').join('')+'</div>';
+}
+
+// The deposit questions — shown only for "A deposit"
 function updateDepositMethodUI(){
   const box=document.getElementById('depositMethodBox'); if(!box) return;
   const isDep = S.pay==='deposit50';
   box.classList.toggle('hidden', !isDep);
-  if(!isDep) return;
-  // ⚠ NO LONGER LOCKED. NZ permits payment during the cooling-off period, so the
-  // consultant chooses the deposit method on every sale. If the customer cancels
-  // within 5 working days the deposit is refunded in full — that is the protection,
-  // not a ban on taking it.
-  const unsol=document.getElementById('depMethodUnsol'), sol=document.getElementById('depMethodSol');
-  unsol.classList.add('hidden'); sol.classList.remove('hidden');
   document.querySelectorAll('#depMethodSol .choice').forEach(c=>c.classList.toggle('sel', c.dataset.val===S.depositMethod));
+  const inp=document.getElementById('depAmt'); if(inp && document.activeElement!==inp) inp.value = S.depAmt ? S.depAmt.toFixed(2) : '';
+  renderPlan();
 }
-// Paid-in-full method: the consultant picks bank now or an Ezidebit one-off on
-// every sale. Payment during the cooling-off period is permitted.
+// The full-payment question — shown only for "Pay in full"
 function updateFullMethodUI(){
   const box=document.getElementById('fullMethodBox'); if(!box) return;
   const isFull = S.pay==='full';
   box.classList.toggle('hidden', !isFull);
-  if(!isFull) return;
-  // ⚠ NO LONGER LOCKED — see updateDepositMethodUI. Payment during the cooling-off
-  // period is permitted; the customer's protection is the refund, not a ban.
-  const unsol=document.getElementById('fullMethodUnsol'), sol=document.getElementById('fullMethodSol');
-  unsol.classList.add('hidden'); sol.classList.remove('hidden');
   document.querySelectorAll('#fullMethodSol .choice').forEach(c=>c.classList.toggle('sel', c.dataset.val===S.fullMethod));
+  renderPlan();
   renderSteps();
 }
-bindChoices('fullMethodSol', v=>{ S.fullMethod=v; renderSteps(); });
 
 document.querySelectorAll('#a2toggle button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#a2toggle button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
@@ -2474,13 +2728,13 @@ function clearSig(id){const c=document.getElementById(id);c.getContext('2d').cle
 function isBlank(id){return !(pads[id]&&pads[id].drawn);}
 
 // ----- review -----
-function money(n){return '$'+(n||0).toFixed(2);}
+function money(n){ const v=Number(n)||0; return (v<0?'-':'')+'$'+Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }   /* 11 Nov: $4,500.00 — easier to read at a glance */
 function buildReview(){
   const wantDel=document.getElementById('wantDelivery').checked;
   const sub=S.products.reduce((s,p)=>s+(p.price*p.qty||0),0);
   const total=sub+(wantDel?DELIVERY_FEE:0);
   const name=(val('a1first')+' '+val('a1last')).trim()+(S.a2?(' & '+val('a2first')+' '+val('a2last')):'');
-  const payLabel=(S.pay==='finance') ? ('Finance — '+FIN.provider) : payMethodLabel(S.pay, S.fullMethod, S.depositMethod);
+  const payLabel=(S.pay==='finance') ? ('Finance — '+FIN.provider) : payMethodLabel(S.pay, S.fullMethod, S.depositMethod, depAmount(), S.restMethod);
   const hasGuar=S.products.some(p=>GUARANTEE_PRODUCTS.includes(p.name));
   let prods=S.products.filter(p=>p.name).map(p=>'<div class="rev-line"><span>'+esc(p.name)+' × '+p.qty+'</span><span>'+money(p.price*p.qty)+'</span></div>').join('');
   document.getElementById('reviewCard').innerHTML=
@@ -2500,6 +2754,20 @@ function buildReview(){
 //  attribution keys on consultant_name + product_name.
 // ============================================================================
 
+/* 11 Nov 2026 — the payment plan, in one line the office reads on the confirmation call.
+   Only for the routes that are not a plain direct debit, so the usual sale stays quiet. */
+function planNote(fl, total, depAmt){
+  if(!fl || fl.pay==='ezidebit' || fl.pay==='finance' || !fl.pay) return '';
+  const HOW={card:'card', cash:'cash', bank:'BANK TRANSFER', ezidebit:'Ezidebit one-off'};
+  const m=v=>money(v);
+  let t;
+  if(fl.pay==='full') t='Paid in full '+m(total)+' by '+(HOW[fl.fullMethod]||'?')+'.';
+  else t='Deposit '+m(depAmt)+' by '+(HOW[fl.depositMethod]||'?')+'; the other '+m(total-depAmt)+' '
+        +(fl.restMethod==='delivery' ? 'is PAID ON DELIVERY, before unloading.' : 'by Ezidebit direct debit.');
+  const how = fl.pay==='full' ? fl.fullMethod : fl.depositMethod;
+  if(how==='bank') t+=' Check the bank transfer has arrived and record it (proof photo on the order, or the customer is screenshotting it to the office).';
+  return '💰 Payment plan: '+t;
+}
 function fileOf(id){ const el=document.querySelector('#idTile'+id+' input'); return el&&el.files&&el.files[0]; }
 function fileToDataURL(file){ return new Promise(res=>{ if(!file) return res(null); const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>res(null); r.readAsDataURL(file); }); }
 /* ⚠ A BLANK CANVAS AND A BROKEN ONE BOTH RETURN null, and nothing told them
@@ -2654,7 +2922,7 @@ function clearIds(){
 
 async function collectOrder(){
   const fields=snapshotFields();
-  const flags={ saleType:S.saleType, pay:S.pay, depositMethod:S.depositMethod, fullMethod:(S.pay==='full'?S.fullMethod:null), a2:S.a2, emailVerified:S.emailVerified,
+  const flags={ saleType:S.saleType, pay:S.pay, depositMethod:S.depositMethod, fullMethod:(S.pay==='full'?S.fullMethod:null), depAmt:(S.pay==='deposit50'?depAmount():0), restMethod:(S.pay==='deposit50'?S.restMethod:null), a2:S.a2, emailVerified:S.emailVerified,
     termsVersion:(S.termsShown||'1.1'),   /* 20 Oct: the terms version the customer was shown */
     existingMatch:(S.existingNeed?(S.existingChoice||null):null),   /* 20 Oct: see checkExisting() */
     acksAll:[...document.querySelectorAll('.ackbox')].every(a=>a.checked) };
@@ -2742,6 +3010,15 @@ async function savePayload(P){
   if(e1) throw new Error('customer: '+e1.message);
   // 2) order
   const total=P.products.reduce((s,p)=>s+(p.price*p.qty||0),0)+(P.wantDel?DELIVERY_FEE:0);
+  /* 11 Nov 2026 — a deposit can be any amount. A parked order from an older build
+     has no depAmt and was always 50%. "deposit_50" is kept for deposits of 50% or
+     more (clearance and the money position already treat it as "deposit, balance
+     on delivery / by Ezidebit"); a smaller deposit is an ordinary direct-debit sale
+     with a deposit, so payment_method is left for Ezidebit's frequency to fill. */
+  const depAmt = fl.pay==='deposit50' ? (Number(fl.depAmt)>0 ? Math.round(Number(fl.depAmt)*100)/100 : Math.round(total*50)/100) : 0;
+  const payMethod = fl.pay==='deposit50' ? (total>0 && depAmt >= total*0.49995 ? 'deposit_50' : null) : PAY_METHOD[fl.pay];
+  const upfrontMethod = fl.pay==='full' ? (fl.fullMethod||null) : (fl.pay==='deposit50' ? (fl.depositMethod||null) : null);
+  const balanceMethod = fl.pay==='deposit50' ? (fl.restMethod||'ezidebit') : null;
   const order={
     id:orderId,
     device_info:deviceInfo(),   /* ⚠ diagnostic only — never decide anything from this */
@@ -2754,9 +3031,10 @@ async function savePayload(P){
     second_customer_name:(fl.a2?((f.a2first+' '+f.a2last).trim()||null):null),
     second_mobile:(fl.a2?(String(f.a2mobile||'').trim()||null):null),
     second_email:(fl.a2?(String(f.a2email||'').trim().toLowerCase()||null):null),
-    payment_method:PAY_METHOD[fl.pay],
+    payment_method:payMethod,
     contract_value:total, amount_paid_to_date:0,
-    deposit_amount:(fl.pay==='deposit50'?Math.round(total*50)/100:0),
+    deposit_amount:depAmt,
+    upfront_method:upfrontMethod, balance_method:balanceMethod,
     ezidebit_payer_ref:null,
     delivery_status:'pending', order_status:'active',
     paid_in_full:(fl.pay==='full'),
@@ -2766,7 +3044,7 @@ async function savePayload(P){
     /* The no-ID line goes FIRST in the account note so the confirmation-call
        screen shows it without any change to that page; the columns below make
        it queryable. */
-    consultant_account_note:[noIdNote(P), (f.noteAccountChk?String(f.noteAccount||'').trim():'')].filter(Boolean).join('\n\n')||null,
+    consultant_account_note:[noIdNote(P), planNote(fl, total, depAmt), (f.noteAccountChk?String(f.noteAccount||'').trim():'')].filter(Boolean).join('\n\n')||null,
     id_missing:!!P.idMissing,
     id_missing_reason:P.idMissing?P.idMissing.reason:null,
     id_missing_by:P.idMissing?(f.consultant||null):null,
@@ -2868,7 +3146,7 @@ async function generateAndUploadOrderPdf(orderId,P){
   y+=6; doc.setDrawColor(200); doc.line(M,y,R,y); y+=18;
   doc.setFont('helvetica','bold'); doc.text('Total',M,y); doc.text('$'+total.toFixed(2),R,y,{align:'right'}); y+=26;
   const payLabel=(fl.pay==='finance') ? finPayLabel()
-                 : payMethodLabel(fl.pay, fl.fullMethod, fl.depositMethod);
+                 : payMethodLabel(fl.pay, fl.fullMethod, fl.depositMethod, fl.depAmt, fl.restMethod);
   doc.setFont('helvetica','normal'); doc.setTextColor(20); doc.text('Payment method: '+payLabel,M,y); y+=20;
   /* 20 Oct: a finance sale prints how it is being paid, from the answer recorded */
   if(fl.pay==='finance'){ finPdfLines(orderId).forEach(t=>{ doc.splitTextToSize(t,R-M).forEach(l=>{ doc.text(l,M,y); y+=15; }); }); y+=6; }
@@ -3139,12 +3417,14 @@ async function submitOrder(){
        finished" card on the confirmation page, which is a better answer
        because an abandoned order never reaches GHL at all. */
     setDoneSaved();
-    renderCardPay();
-    renderCashPay();
+    /* 11 Nov: card and cash are taken IN the flow now (the card / cash pages), so the
+       old card and cash boxes on the Done screen stay hidden — taken there, after
+       Ezidebit, they left Ezidebit set to collect the full price on top. */
     setBtn(btnLabel,false);
-    done.textContent = S.pay==='ezidebit'
-      ? 'Order saved. Complete the Ezidebit direct debit next.'
-      : 'Order saved. The office will make the confirmation call before delivery is booked.';
+    { const n=stepAfter(7);
+      done.textContent = (n && n!==9 && NEXT_NAME[n])
+        ? 'Order saved. Next: '+NEXT_NAME[n]+'.'
+        : 'Order saved. The office will make the confirmation call before delivery is booked.'; }
     // Surface any ID/document attach warnings without losing the order.
     const warns=(S.lastExtrasWarn||[]);
     if(warns.length){
@@ -3263,20 +3543,23 @@ async function takeCardPayment(){
      one-off on the same page. The order is already saved; nothing is lost.
    Uses the same Stripe-staff-session function as the Done-screen card box, which
    has been taking real payments since September. */
-function payMethodLabel(pay, fullM, depM){
-  const how={bank:'bank transfer', card:'card', ezidebit:'one Ezidebit payment'};
+function payMethodLabel(pay, fullM, depM, depAmt, rest){
+  const how={bank:'bank transfer', card:'card', cash:'cash', ezidebit:'one Ezidebit payment'};
   if(pay==='full')      return 'Paid in full — '+(how[fullM]||how.bank);
-  if(pay==='deposit50') return '50% deposit by '+(how[depM]||how.ezidebit)+', balance by Ezidebit direct debit';
+  if(pay==='deposit50') return 'Deposit '+(Number(depAmt)>0 ? money(Number(depAmt)) : 'of 50%')+' by '+(how[depM]||how.ezidebit)
+                               +', balance '+(rest==='delivery' ? 'paid on delivery, before unloading' : 'by Ezidebit direct debit');
   if(pay==='ezidebit')  return 'Ezidebit direct debit';
   return '—';
 }
-function cardStepNeeded(){
-  return (S.pay==='full' && S.fullMethod==='card') || (S.pay==='deposit50' && S.depositMethod==='card');
+/* "The other $X is …" — the same sentence on the card, cash and bank pages */
+function restSentence(amt){
+  const g=eziGross();
+  if(S.pay!=='deposit50') return 'The whole '+money(g)+' order, paid today. There is no direct debit to set up.';
+  return 'Deposit on the '+money(g)+' order. The other '+money(g-amt)+' is '
+    + (S.restMethod==='delivery' ? 'paid on delivery, before the bed is unloaded.' : 'set up by Ezidebit direct debit on the next page.');
 }
-function cardStepAmount(){
-  const gross=eziGross();
-  return S.pay==='deposit50' ? Math.round(gross*50)/100 : Math.round(gross*100)/100;   // same 50% figure as deposit_amount
-}
+function cardStepNeeded(){ return upfrontHow()==='card'; }
+function cardStepAmount(){ return upfrontAmt(); }   /* 11 Nov: the deposit they chose, or the whole amount */
 let cardPollTimer=null, cardPollUntil=0;
 function cardStepStopPolling(){ if(cardPollTimer){ clearInterval(cardPollTimer); cardPollTimer=null; } }
 function cardStepStartPolling(){
@@ -3291,10 +3574,8 @@ function cardStepPaint(){
   const amt=cardStepAmount();
   const set=(id,t)=>{ const e=document.getElementById(id); if(e) e.textContent=t; };
   set('cardStepAmt', money(amt));
-  set('cardStepWhat', S.pay==='deposit50' ? '50% deposit to pay by card' : 'Full amount to pay by card');
-  set('cardStepWhy', S.pay==='deposit50'
-    ? 'Half of the '+money(eziGross())+' order. The other '+money(eziGross()-amt)+' is set up by Ezidebit direct debit on the next page.'
-    : 'The whole '+money(eziGross())+' order, paid today. There is no direct debit to set up.');
+  set('cardStepWhat', S.pay==='deposit50' ? 'Deposit to pay by card' : 'Full amount to pay by card');
+  set('cardStepWhy', restSentence(amt));
   const paid=!!S.cardPaidOk;
   document.getElementById('cardStepTake').classList.toggle('hidden', paid);
   document.getElementById('cardStepAlt').classList.toggle('hidden', paid);
@@ -3369,22 +3650,142 @@ async function cardStepCheck(manual){
     if(manual && msg) msg.textContent='Could not check just now — '+((e&&e.message)||e)+'. Try again in a moment.';
   }
 }
-bindChoices('cardAltChoices', v=>{
-  if(S.cardPaidOk) return;
-  const label={bank:'bank transfer', ezidebit:'an Ezidebit one-off payment'}[v];
-  if(!confirm('Take this payment by '+label+' instead of card?\n\n'
-      + 'Only do this if the card has NOT been paid. If the customer finished Stripe\'s page, '
-      + 'tap Cancel and "Check for the payment" instead.')){
-    document.querySelectorAll('#cardAltChoices .choice').forEach(c=>c.classList.remove('sel')); return;
-  }
+/* ══ 11 Nov 2026 — PAY ANOTHER WAY (card, cash and bank pages share this) ══════
+   The order is already saved, so changing how the money is taken must also put the
+   right method on the order, correct the office's plan line, and reprint the summary
+   (S.cardSwitched makes finalizeOrder print it again). */
+function switchUpfront(v, warning){
+  const label={card:'card', cash:'cash', bank:'bank transfer', ezidebit:'an Ezidebit one-off payment'}[v];
+  if(!label) return false;
+  if(!confirm('Take this payment by '+label+' instead?\n\n'+warning)) return false;
   if(S.pay==='full') S.fullMethod=v; else S.depositMethod=v;
-  /* the summary PDF was printed at signing saying "card" — correct what it will say,
-     and have finalizeOrder print it again (see S.cardSwitched there) */
   if(S.lastP && S.lastP.flags){ S.lastP.flags.fullMethod=(S.pay==='full'?v:null); S.lastP.flags.depositMethod=S.depositMethod; }
   S.cardSwitched=true;
   cardStepStopPolling();
-  const vis=visibleSteps(); showStep(vis[vis.indexOf(7)+1]);   // Ezidebit, or Done for a bank transfer
+  payRecordSwitch();
+  const vis=visibleSteps(); showStep(vis[vis.indexOf(7)+1]);
+  return true;
+}
+async function payRecordSwitch(){
+  if(WALKTHROUGH || !sb || !S.orderId) return;
+  try{
+    const { data } = await sb.from('sim_orders').select('consultant_account_note,contract_value').eq('id', S.orderId).maybeSingle();
+    const fl={ pay:S.pay, fullMethod:S.fullMethod, depositMethod:S.depositMethod, depAmt:depAmount(), restMethod:S.restMethod };
+    const total=Number(data && data.contract_value) || eziGross();
+    const line=planNote(fl, total, depAmount());
+    let note=String((data && data.consultant_account_note) || '');
+    note = /💰 Payment plan:[^\n]*/.test(note) ? note.replace(/💰 Payment plan:[^\n]*/, line) : [line, note].filter(Boolean).join('\n\n');
+    const { error } = await sb.from('sim_orders').update({ upfront_method:upfrontHow()||null, consultant_account_note:note||null }).eq('id', S.orderId);
+    if(error) throw error;
+  }catch(e){ reportClientError('record the new way of paying on the order', e, S.orderId); }
+}
+const altReset=id=>document.querySelectorAll('#'+id+' .choice').forEach(c=>c.classList.remove('sel'));
+bindChoices('cardAltChoices', v=>{
+  if(S.cardPaidOk) return;
+  if(!switchUpfront(v, 'Only do this if the card has NOT been paid. If the customer finished Stripe\'s page, tap Cancel and "Check for the payment" instead.')) altReset('cardAltChoices');
 });
+bindChoices('cashAltChoices', v=>{
+  if(S.cashDone) return;
+  if(!switchUpfront(v, 'Only do this if NO cash has been handed over.')) altReset('cashAltChoices');
+});
+bindChoices('bankAltChoices', v=>{
+  if(!switchUpfront(v, 'Only do this if the customer has NOT made the transfer.')) altReset('bankAltChoices');
+});
+
+/* ══ 11 Nov 2026 — THE CASH PAGE ═════════════════════════════════════════════
+   Cash is taken in the flow now, before Ezidebit, so Ezidebit is set for what is
+   left. ⚠ The box starts EMPTY and the counted figure must match exactly — cash has
+   no gateway and no receipt, so what is typed IS the record. Two confirms (Nigel, 13 Aug). */
+function cashStepEnter(){
+  const amt=upfrontAmt();
+  const set=(id,t)=>{ const e=document.getElementById(id); if(e) e.textContent=t; };
+  set('cashStepAmt', money(amt));
+  set('cashStepWhat', S.pay==='deposit50' ? 'Cash deposit to collect' : 'Cash to collect — the full amount');
+  set('cashStepWhy', restSentence(amt));
+  const done=!!S.cashDone;
+  document.getElementById('cashStepTake').classList.toggle('hidden', done);
+  document.getElementById('cashStepAlt').classList.toggle('hidden', done);
+  document.getElementById('cashStepDone').classList.toggle('hidden', !done);
+  if(done) set('cashStepDoneMsg', money(S.cashTaken||amt)+' in cash, recorded against this order.'+(WALKTHROUGH?' (Walkthrough — nothing was recorded.)':''));
+}
+async function cashStepRecord(){
+  const msg=document.getElementById('cashStepMsg'), btn=document.getElementById('cashStepBtn');
+  const need=upfrontAmt();
+  const amt=Math.round(Number((document.getElementById('cashStepIn')||{}).value||0)*100)/100;
+  msg.textContent='';
+  if(S.cashDone) return;
+  if(!S.orderId){ msg.textContent='The order is not saved yet — go back and submit it.'; return; }
+  if(!(amt>0)){ msg.textContent='Type the amount you have counted.'; return; }
+  if(Math.abs(amt-need)>0.009){
+    msg.textContent='You typed '+money(amt)+', but the cash due is '+money(need)+'. Count it again. If the customer is paying a different amount, choose another way below and tell the office.';
+    return;
+  }
+  if(!confirm('Record '+money(amt)+' cash received from the customer?')) return;
+  if(!confirm('Please check: you are holding '+money(amt)+' in cash.\n\nOnce recorded, only the office can change it.')) return;
+  btn.disabled=true; btn.style.opacity='.6'; msg.textContent='Recording…';
+  try{
+    if(!WALKTHROUGH){
+      const { data, error } = await sb.rpc('record_cash_at_sale', { p_order:S.orderId, p_amount:amt, p_note:'Cash taken at the point of sale ('+(S.pay==='full'?'paid in full':'deposit')+')' });
+      if(error) throw error;
+      if(!(data && data.ok)) throw new Error('the cash was not recorded');
+    }
+    S.cashTaken=amt; S.cashDone=true; msg.textContent='';
+    cashStepEnter();
+  }catch(e){
+    reportClientError('record cash at the sale (cash page)', e, S.orderId);
+    msg.textContent='The cash could not be recorded: '+((e&&e.message)||e)+'. Check the signal and try again. If it keeps failing, keep the cash safe and ring the office.';
+  }finally{ btn.disabled=false; btn.style.opacity=''; }
+}
+
+/* ══ 11 Nov 2026 — THE BANK TRANSFER PAGE ═════════════════════════════════════
+   [stated] Nigel: a bank transfer must be shown, or a screenshot sent to the office.
+   The photo is kept with the order's documents; either way bank_proof says which,
+   and the office's plan line asks them to check it has arrived and record it. */
+function bankStepEnter(){
+  const amt=upfrontAmt();
+  const set=(id,t)=>{ const e=document.getElementById(id); if(e) e.textContent=t; };
+  set('bankStepAmt', money(amt));
+  set('bankStepWhat', S.pay==='deposit50' ? 'Deposit to transfer' : 'Full amount to transfer');
+  set('bankStepRef', (val('a1last')||'Surname').toUpperCase());
+  set('bankStepWhy', restSentence(amt));
+  const sent=document.getElementById('bankProofSent'); if(sent) sent.checked=(S.bankProof==='sent_to_office');
+  bankProofPaint();
+}
+function bankProofPaint(){
+  const m=document.getElementById('bankProofMsg'); if(!m) return;
+  m.innerHTML = S.bankProof==='photo' ? '<b style="color:#1c6b34">✅ Photo saved with the order.</b>'
+              : S.bankProof==='sent_to_office' ? '<b style="color:#1c6b34">✅ The office will look for the customer\'s screenshot.</b>' : '';
+}
+async function bankProofSave(){
+  if(WALKTHROUGH || !sb || !S.orderId) return true;
+  try{
+    const { error } = await sb.from('sim_orders').update({ bank_proof:S.bankProof }).eq('id', S.orderId);
+    if(error) throw error; return true;
+  }catch(e){ reportClientError('record how the bank transfer was shown', e, S.orderId); return false; }
+}
+async function bankProofPhoto(inp){
+  const m=document.getElementById('bankProofMsg');
+  const file=inp && inp.files && inp.files[0]; if(!file) return;
+  if(!S.orderId){ m.textContent='The order is not saved yet — go back and submit it.'; return; }
+  m.textContent='Saving the photo…';
+  try{
+    const durl=await downscaleImage(file, 1600, 0.72);
+    const ok=WALKTHROUGH ? true : await safeUpload(S.orderId, S.orderId+'/bank-transfer-proof.jpg', durl, 'image/jpeg');
+    if(!ok) throw new Error('the photo could not be saved');
+    const t=document.getElementById('bankProofThumb');
+    if(t){ t.innerHTML='<img src="'+durl+'" alt="" style="max-width:220px;max-height:220px;border-radius:10px;border:1px solid var(--line)">'; t.classList.remove('hidden'); }
+    S.bankProof='photo'; await bankProofSave(); bankProofPaint();
+  }catch(e){
+    reportClientError('save the bank-transfer photo', e, S.orderId);
+    m.textContent='The photo could not be saved ('+((e&&e.message)||e)+'). Try again, or tick that the customer is sending a screenshot to the office.';
+  }finally{ inp.value=''; }
+}
+async function bankProofSentChanged(){
+  const c=document.getElementById('bankProofSent');
+  if(c && c.checked){ if(S.bankProof!=='photo') S.bankProof='sent_to_office'; }
+  else if(S.bankProof==='sent_to_office') S.bankProof=null;
+  await bankProofSave(); bankProofPaint();
+}
 
 /* TEMPORARY 13 Aug 2026 — Ezidebit refusing customers at the door.
    Records WHY, captures the schedule the consultant had set so the office can
@@ -3742,7 +4143,7 @@ function resetForm(){
   ['sigA1','sigA2'].forEach(clearSig);
   Object.assign(S,{existingFor:null,existingNeed:false,existingChoice:null});
   { const eh=document.getElementById('existingHit'); if(eh){ eh.classList.add('hidden'); eh.innerHTML=''; } }
-  Object.assign(S,{step:0,saleType:'',pay:'',depositMethod:'ezidebit',fullMethod:'bank',a2:false,products:[],emailVerified:false,sentCode:null,tncRead:false,orderId:null,finalized:false,lastP:null,idPhotos:{A1:[],A2:[]},idMissing:{A1:null,A2:null},
+  Object.assign(S,{step:0,saleType:'',pay:'',depositMethod:'',fullMethod:'',depAmt:0,restMethod:'',cashDone:false,bankProof:null,a2:false,products:[],emailVerified:false,sentCode:null,tncRead:false,orderId:null,finalized:false,lastP:null,idPhotos:{A1:[],A2:[]},idMissing:{A1:null,A2:null},
                  cardPaidOk:false,cardOpened:false,cardUrl:null,cardPaid:0,cardSwitched:false});
   /* ⚠ 22 Oct 2026 — the last sale's direct debit, red-box reason, cash, customer
      and referral must never carry into the next sale (an offline "New order"
@@ -3759,6 +4160,14 @@ function resetForm(){
   clearNoId('A1'); clearNoId('A2');
   renderIdGallery('A1'); renderIdGallery('A2');
   const dmb=document.getElementById('depositMethodBox'); if(dmb) dmb.classList.add('hidden');
+  /* 11 Nov: the payment plan, the cash page and the bank page start clean */
+  { const e=document.getElementById('fullMethodBox'); if(e) e.classList.add('hidden'); }
+  { const e=document.getElementById('planBox'); if(e){ e.classList.add('hidden'); e.innerHTML=''; } }
+  ['depAmt','cashStepIn'].forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+  { const e=document.getElementById('bankProofSent'); if(e) e.checked=false; }
+  { const e=document.getElementById('bankProofThumb'); if(e){ e.innerHTML=''; e.classList.add('hidden'); } }
+  ['depAmtNote','bankProofMsg','cashStepMsg'].forEach(id=>{ const e=document.getElementById(id); if(e) e.textContent=''; });
+  document.querySelectorAll('#payOption .choice, #depMethodSol .choice, #restSol .choice, #fullMethodSol .choice, #cardAltChoices .choice, #cashAltChoices .choice, #bankAltChoices .choice').forEach(c=>c.classList.remove('sel'));
   document.querySelectorAll('#a2toggle button').forEach(x=>x.classList.toggle('on',x.dataset.v==='no'));
   document.getElementById('a2box').classList.add('hidden');
   document.getElementById('emp2card').classList.add('hidden');
@@ -3793,15 +4202,19 @@ function eziDateToIso(s){ if(!s) return null; s=String(s).trim();
 }
 function eziGross(){ return S.products.reduce((s,p)=>s+(p.price*p.qty||0),0)+(document.getElementById('wantDelivery').checked?DELIVERY_FEE:0); }
 // Amount paid OUTSIDE Ezidebit — a 50% deposit taken by bank transfer or (21 Oct) by card.
-function depositOutsideEzidebit(){ return S.pay==='deposit50' && (S.depositMethod==='bank' || S.depositMethod==='card'); }
-function eziBankDeposit(){ return depositOutsideEzidebit() ? Math.round(eziGross()*50)/100 : 0; }
+function depositOutsideEzidebit(){ return S.pay==='deposit50' && ['bank','card','cash'].includes(S.depositMethod); }   /* 11 Nov: cash too */
+function eziBankDeposit(){ return depositOutsideEzidebit() ? depAmount() : 0; }   /* 11 Nov: the real deposit, any size */
 // Amount Ezidebit must collect: full for a straight DD or an Ezidebit-paid deposit;
 // just the balance when the deposit was a bank transfer.
-function eziTotal(){ return eziGross()-eziBankDeposit(); }
+function eziTotal(){
+  /* 11 Nov: rest paid on delivery → Ezidebit only ever takes the deposit (if it takes anything) */
+  if(S.pay==='deposit50' && S.restMethod==='delivery') return S.depositMethod==='ezidebit' ? depAmount() : 0;
+  return eziGross()-eziBankDeposit();
+}
 // When the 50% deposit itself is an Ezidebit one-off, this is the suggested one-off.
 function eziOneoffDefault(){
   if(S.pay==='full' && S.fullMethod==='ezidebit') return Math.round(eziGross()*100)/100;   // whole amount, one payment
-  return (S.pay==='deposit50' && S.depositMethod==='ezidebit') ? Math.round(eziGross()*50)/100 : 0;
+  return (S.pay==='deposit50' && S.depositMethod==='ezidebit') ? depAmount() : 0;   /* 11 Nov: the deposit they chose */
 }
 /* ⚠ 21 Oct 2026 — EZIDEBIT WILL NOT PRE-FILL AN AMOUNT OVER $10,000.
    Found on Brett Saunders' $10,660 order: "the total did not transfer". Tested on
@@ -3861,15 +4274,16 @@ function setEziDefaults(){
   if(oneoffAmt && !oneoffAmt.value && eziOneoffDefault()>0) oneoffAmt.value=eziOneoffDefault().toFixed(2);
   const note=document.getElementById('eziDepositNote');
   if(note){
-    if(S.pay==='deposit50' && S.depositMethod==='card'){
+    const HOWP={card:'by card', cash:'in cash', bank:'by bank transfer'};
+    if(S.pay==='deposit50' && depositOutsideEzidebit()){
       note.classList.remove('hidden');
-      note.innerHTML='<b>50% deposit paid by card.</b> The '+money(eziBankDeposit())+' deposit has been paid by card — set up Ezidebit below for the remaining <b>'+money(eziTotal())+'</b> only. Leave the one-off payment empty.';
-    } else if(S.pay==='deposit50' && S.depositMethod==='bank'){
+      note.innerHTML='<b>Deposit already paid '+HOWP[S.depositMethod]+': '+money(eziBankDeposit())+'.</b> Set up Ezidebit below for the remaining <b>'+money(eziTotal())+'</b> only. Leave the one-off payment empty.';
+    } else if(S.pay==='deposit50' && S.restMethod==='delivery'){
       note.classList.remove('hidden');
-      note.innerHTML='<b>50% deposit by bank transfer.</b> The '+money(eziBankDeposit())+' deposit is paid by direct deposit — set up Ezidebit below for the remaining <b>'+money(eziTotal())+'</b> only.';
+      note.innerHTML='<b>Ezidebit takes the deposit only.</b> The '+money(eziOneoffDefault())+' deposit is one Ezidebit payment (pre-filled, about 7 days out). <b>Leave the ongoing plan boxes EMPTY</b> — the other '+money(eziGross()-eziOneoffDefault())+' is paid on delivery.';
     } else if(S.pay==='deposit50'){
       note.classList.remove('hidden');
-      note.innerHTML='<b>50% deposit via Ezidebit.</b> The deposit is taken as a one-off Ezidebit payment (pre-filled to '+money(eziOneoffDefault())+', dated after the cooling-off period); the remaining '+money(eziGross()-eziOneoffDefault())+' goes on the ongoing plan.';
+      note.innerHTML='<b>Deposit by Ezidebit one-off.</b> The '+money(eziOneoffDefault())+' deposit is one Ezidebit payment (pre-filled, about 7 days out); the remaining '+money(eziGross()-eziOneoffDefault())+' goes on the ongoing plan below.';
     } else if(S.pay==='full' && S.fullMethod==='ezidebit'){
       note.classList.remove('hidden');
       note.innerHTML='<b>Paid in full via Ezidebit one-off.</b> The full '+money(eziGross())+' is taken as a single Ezidebit payment (pre-filled, dated about 7 days out — after the cooling-off period). Leave the ongoing-plan fields empty: there is no ongoing plan.';
@@ -4091,6 +4505,7 @@ async function launchEzidebit(){
     at:Date.now(), orderId:S.orderId,
     uid:(window.SIMTEC_USER && window.SIMTEC_USER.id) || null,   /* 22 Oct: whose sale — a shared iPad must not reopen it for someone else */ customerId:S.customerId||null, cashTaken:S.cashTaken||0, cardSwitched:!!S.cardSwitched,
     saleType:S.saleType, pay:S.pay, depositMethod:S.depositMethod, fullMethod:S.fullMethod,
+    depAmt:S.depAmt||0, restMethod:S.restMethod||'', cashDone:!!S.cashDone, bankProof:S.bankProof||null, cardPaidOk:!!S.cardPaidOk,   /* 11 Nov: the plan must survive the trip to Ezidebit — eziTotal() needs it */
     lastP:slimP,
     plan:{ oneoffAmount:val('eziOneoffAmount'), oneoffDate:val('eziOneoffDate'),
            planAmount:val('eziPlanAmount'), planFreq:val('eziPlanFreq'),
@@ -4214,6 +4629,7 @@ async function resumeFromEzidebit(){
 
   S.orderId=mark.orderId; S.saleType=mark.saleType||S.saleType; S.pay=mark.pay||S.pay;
   S.depositMethod=mark.depositMethod||S.depositMethod; S.fullMethod=mark.fullMethod||S.fullMethod;
+  S.depAmt=Number(mark.depAmt)||S.depAmt||0; S.restMethod=mark.restMethod||S.restMethod; S.cashDone=!!mark.cashDone||S.cashDone; S.bankProof=mark.bankProof||S.bankProof; S.cardPaidOk=!!mark.cardPaidOk||S.cardPaidOk;
   S.customerId=mark.customerId||S.customerId||null;   // without this there is no rewards-app QR
   if(mark.lastP) S.lastP=mark.lastP;                  // so the summary PDF can be regenerated
   /* ⚠⚠ 22 Oct 2026 — PUT THE SALE ITSELF BACK, not only its ids. After a reload
