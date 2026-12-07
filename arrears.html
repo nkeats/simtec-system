@@ -66,8 +66,8 @@ body{font-family:system-ui,sans-serif}
 </div>
 
 <!-- Contact / watch modal -->
-<div id="contactModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 noprint" style="background:rgba(0,0,0,.6)">
-  <div class="card w-full max-w-md" style="cursor:default" onclick="event.stopPropagation()">
+<div id="contactModal" class="hidden fixed inset-0 flex items-center justify-center p-4 noprint" style="background:rgba(0,0,0,.6);z-index:10001">
+  <div class="card w-full max-w-md" style="cursor:default;max-height:92vh;overflow:auto" onclick="event.stopPropagation()">
     <div class="lbl mb-1">Record contact</div>
     <div class="text-white font-semibold text-lg mb-3" id="cm_name"></div>
     <p class="text-xs text-slate-400 mb-4">Log that you've spoken to this customer and what was agreed. They'll drop off the arrears list while they pay, and come back automatically if they bounce again or a due payment doesn't arrive.</p>
@@ -89,6 +89,26 @@ body{font-family:system-ui,sans-serif}
   </div>
 </div>
 
+
+<!-- 4 Dec 2026: chase call through 3CX from the pool of 20 numbers -->
+<div id="callModal" class="hidden fixed inset-0 flex items-center justify-center p-4 noprint" style="background:rgba(0,0,0,.6);z-index:10001">
+  <div class="card w-full max-w-md" style="cursor:default;max-height:92vh;overflow:auto" onclick="event.stopPropagation()">
+    <div class="lbl mb-1">Chase call</div>
+    <div class="text-white font-semibold text-lg mb-2" id="cl_name"></div>
+    <div id="cl_body" class="text-sm text-slate-300 mb-4"></div>
+    <div id="cl_outcomes" class="hidden">
+      <div class="k mb-2">How did it go?</div>
+      <div class="grid grid-cols-2 gap-2 mb-2">
+        <button class="btn" onclick="callOutcome('no_answer')">No answer</button>
+        <button class="btn" onclick="callOutcome('left_message')">Left a message</button>
+        <button class="btn" onclick="callOutcome('wrong_number')">Wrong number</button>
+        <button class="btn on" onclick="callOutcome('spoke')">Spoke to them →</button>
+      </div>
+      <div class="text-xs text-slate-500">"Spoke to them" then opens Record contact, to note what was agreed.</div>
+    </div>
+    <div class="flex gap-2 mt-3"><button id="cl_close" class="btn flex-1" onclick="closeCall()">Close</button></div>
+  </div>
+</div>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
 <script>
@@ -151,6 +171,56 @@ async function saveContact(){
   if(error){ alert('Could not save: '+error.message); return; }
   closeContact();
   load(true);
+}
+
+
+// ── Chase call (4 Dec 2026) ─────────────────────────────────────────────────
+// The database (chase_call_start) checks the limits, picks which of the 20 numbers
+// to show and logs the call. It returns <code><number>; 3CX's rule for that code
+// strips it and shows the matching 028 number. The browser hands it to 3CX as a
+// tel: link (3CX Click2Call extension). Nothing about who can be called is decided here.
+let callCtx=null;
+async function startCall(orderId,name,paidNow,perAmt){
+  callCtx={orderId,name,paidNow,perAmt,id:null};
+  $('cl_name').textContent=name; $('cl_outcomes').classList.add('hidden');
+  $('cl_body').innerHTML='Checking…'; $('callModal').classList.remove('hidden');
+  const {data,error}=await sb.rpc('chase_call_start',{p_order:orderId});
+  if(error){ $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
+  callCtx.id=data.id;
+  const pretty=n=>String(n).replace(/^(\d{3})(\d{4})(\d+)$/,'$1 $2 $3');
+  const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  $('cl_body').innerHTML=`${apple?'Ready to call':'3CX is ringing'} <b class="text-white">${esc(String(data.customer_number).replace(/^(\d{3})(\d{3})(\d+)$/,'$1 $2 $3'))}</b>,
+    showing <b class="text-white">${esc(pretty(data.caller_number))}</b> — their call number ${data.calls_this_week||data.attempt} this week (one call per customer a day).
+    <div class="text-xs text-slate-500 mt-2">Say the call is recorded. If 3CX doesn't start the call, type this into the 3CX dialler
+    (with "Call using" on Default route): <span class="text-slate-300 select-all">${esc(data.dial)}</span></div>`;
+  $('cl_outcomes').classList.remove('hidden');
+  /* iPhone/iPad: a tel: link ALWAYS opens Apple's Phone app, which would dial the coded
+     number from the staff member's own SIM (and fail). So on Apple devices nothing is
+     dialled automatically - staff copy the number and paste it into the 3CX app.
+     Android asks which app to use (choose 3CX, "Always"); computers use 3CX Click2Call. */
+  if(apple){
+    $('cl_body').innerHTML+=`<button class="btn on w-full mt-3" onclick="copyDial(this,'${esc(data.dial)}')">📋 Copy number for the 3CX app</button>
+      <div class="text-xs text-slate-500 mt-1">Then open 3CX, paste it into the keypad and press call.</div>`;
+    return;
+  }
+  const a=document.createElement('a'); a.href='tel:'+data.dial; a.style.display='none';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function copyDial(btn,dial){
+  try{ await navigator.clipboard.writeText(dial); btn.textContent='✓ Copied — paste it into 3CX'; }
+  catch(e){ btn.textContent='Copy failed — type '+dial+' into 3CX'; }
+}
+async function callOutcome(outcome){
+  if(!callCtx||!callCtx.id) return;
+  const {error}=await sb.rpc('chase_call_outcome',{p_call:callCtx.id,p_outcome:outcome,p_note:''});
+  if(error){ alert('Could not save how the call went: '+error.message); return; }
+  const c=callCtx; $('cl_outcomes').classList.add('hidden'); closeCall();
+  if(outcome==='spoke') openContact(c.orderId,c.name,c.paidNow,c.perAmt);
+}
+function closeCall(){
+  if(callCtx&&callCtx.id&&!$('cl_outcomes').classList.contains('hidden')&&
+     !confirm('Close without saving how the call went? It stays logged as a call attempt.')) return;
+  $('callModal').classList.add('hidden'); callCtx=null;
 }
 
 async function load(quiet){
@@ -341,6 +411,7 @@ function render(){
       <div class="mt-3 flex items-center justify-between gap-3">
         <div class="flex flex-wrap gap-1">${strip}</div>
         <div class="flex items-center gap-2 noprint">
+          <button class="btn" onclick="event.stopPropagation();startCall('${r.orderId}','${nm}',${r.paid},${r.perAmt})" title="Call from one of the 20 chase numbers through 3CX">📞 Call</button>
           <button class="btn" style="${btnTone}" onclick="event.stopPropagation();openContact('${r.orderId}','${nm}',${r.paid},${r.perAmt})">${btnLabel}</button>
           <span class="text-xs text-yellow-500/80 whitespace-nowrap">View full history →</span>
         </div>
