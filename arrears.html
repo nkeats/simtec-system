@@ -55,6 +55,18 @@ body{font-family:system-ui,sans-serif}
     <button class="btn ml-auto" onclick="window.print()">🖨 Print</button>
   </div>
 
+  <!-- 8 Dec 2026: practice call for training staff. Rings the training mobile set in
+       chase_call_settings.training_mobile (Nigel's). Shown only while that is set. -->
+  <div id="trainingCard" class="hidden card mb-3 noprint" style="border:2px dashed #e0a010;cursor:default">
+    <div class="flex items-center justify-between gap-3">
+      <div>
+        <div class="text-white font-semibold">🎓 Training call <span class="text-xs font-normal text-yellow-400 ml-1">PRACTICE — not a customer</span></div>
+        <div class="text-xs text-slate-400 mt-1">Rings <b class="text-slate-200" id="trainingMobile"></b> from one of the 20 chase numbers, exactly like a real call. Nothing is saved to any customer.</div>
+      </div>
+      <button class="btn" onclick="startTrainingCall()">📞 Call</button>
+    </div>
+  </div>
+
   <div id="list" class="scrollwrap"></div>
   <div id="state" class="text-center text-slate-500 py-20">Loading arrears…</div>
 
@@ -187,10 +199,29 @@ async function startCall(orderId,name,paidNow,perAmt){
   const {data,error}=await sb.rpc('chase_call_start',{p_order:orderId});
   if(error){ $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
   callCtx.id=data.id;
+  dialOut(data, `— their call number ${data.calls_this_week||data.attempt} this week (one call per customer a day).`);
+}
+// 8 Dec 2026: practice call — same path, rings the training mobile, belongs to no customer.
+async function startTrainingCall(){
+  callCtx={training:true,id:null};
+  $('cl_name').textContent='🎓 Training call (practice)'; $('cl_outcomes').classList.add('hidden');
+  $('cl_body').innerHTML='Checking…'; $('callModal').classList.remove('hidden');
+  const {data,error}=await sb.rpc('chase_call_training_start');
+  if(error){ $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
+  callCtx.id=data.id;
+  dialOut(data, '— practice call, nothing is saved to a customer.');
+}
+async function loadTraining(){
+  const {data,error}=await sb.rpc('chase_call_training_info');
+  const on=!error && data && data.on;
+  $('trainingCard').classList.toggle('hidden',!on);
+  if(on) $('trainingMobile').textContent=String(data.mobile).replace(/^(\d{3})(\d{3})(\d+)$/,'$1 $2 $3');
+}
+function dialOut(data, tail){
   const pretty=n=>String(n).replace(/^(\d{3})(\d{4})(\d+)$/,'$1 $2 $3');
   const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   $('cl_body').innerHTML=`${apple?'Ready to call':'3CX is ringing'} <b class="text-white">${esc(String(data.customer_number).replace(/^(\d{3})(\d{3})(\d+)$/,'$1 $2 $3'))}</b>,
-    showing <b class="text-white">${esc(pretty(data.caller_number))}</b> — their call number ${data.calls_this_week||data.attempt} this week (one call per customer a day).
+    showing <b class="text-white">${esc(pretty(data.caller_number))}</b> ${esc(tail)}
     <div class="text-xs text-slate-500 mt-2">Say the call is recorded. If 3CX doesn't start the call, type this into the 3CX dialler
     (with "Call using" on Default route): <span class="text-slate-300 select-all">${esc(data.dial)}</span></div>`;
   $('cl_outcomes').classList.remove('hidden');
@@ -214,7 +245,14 @@ async function callOutcome(outcome){
   if(!callCtx||!callCtx.id) return;
   const {error}=await sb.rpc('chase_call_outcome',{p_call:callCtx.id,p_outcome:outcome,p_note:''});
   if(error){ alert('Could not save how the call went: '+error.message); return; }
-  const c=callCtx; $('cl_outcomes').classList.add('hidden'); closeCall();
+  const c=callCtx; $('cl_outcomes').classList.add('hidden');
+  if(c.training){
+    // practice: show what would happen next instead of opening a customer's contact form
+    $('cl_body').innerHTML='✓ Saved as a practice call.'+(outcome==='spoke'
+      ? '<div class="text-xs text-slate-400 mt-2">On a real call, “Spoke to them” now opens the customer\'s Record contact form so you can note what was agreed.</div>':'');
+    callCtx=null; return;
+  }
+  closeCall();
   if(outcome==='spoke') openContact(c.orderId,c.name,c.paidNow,c.perAmt);
 }
 function closeCall(){
@@ -428,6 +466,7 @@ document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.da
 window.SIMTEC_RELOAD = function(reason){ load(true); };
 
 load();
+loadTraining();
 </script>
 </body>
 </html>
