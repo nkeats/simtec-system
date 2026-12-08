@@ -190,24 +190,39 @@ async function saveContact(){
 // The database (chase_call_start) checks the limits, picks which of the 20 numbers
 // to show and logs the call. It returns <code><number>; 3CX's rule for that code
 // strips it and shows the matching 028 number. The browser hands it to 3CX as a
-// tel: link (3CX Click2Call extension). Nothing about who can be called is decided here.
+// opens it in the 3CX web client (see below). Nothing about who can be called is decided here.
 let callCtx=null;
+// 8 Dec 2026: on a computer the call goes to the 3CX WEB CLIENT by address
+// (https://simtectp.3cx.co.nz/#/call?phone=<number>), not through a tel: link. A tel: link
+// depends on Windows having 3CX set as the phone app and otherwise asks "pick an app" —
+// Nigel hit exactly that. The web client address works in any browser signed in to 3CX
+// and opens the dialler with the number ready and "Call using: Default route".
+const PBX_DIAL='https://simtectp.3cx.co.nz/#/call?phone=';
+const IS_APPLE=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const IS_ANDROID=/Android/i.test(navigator.userAgent);
+let pbxWin=null;
+function openPbxTab(){ // must run inside the click, before any await
+  if(IS_APPLE||IS_ANDROID) return;
+  try{ pbxWin=window.open('', 'simtec3cx'); }catch(e){ pbxWin=null; }
+}
 async function startCall(orderId,name,paidNow,perAmt){
+  openPbxTab();
   callCtx={orderId,name,paidNow,perAmt,id:null};
   $('cl_name').textContent=name; $('cl_outcomes').classList.add('hidden');
   $('cl_body').innerHTML='Checking…'; $('callModal').classList.remove('hidden');
   const {data,error}=await sb.rpc('chase_call_start',{p_order:orderId});
-  if(error){ $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
+  if(error){ if(pbxWin&&!pbxWin.closed) pbxWin.close(); $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
   callCtx.id=data.id;
   dialOut(data, `— their call number ${data.calls_this_week||data.attempt} this week (one call per customer a day).`);
 }
 // 8 Dec 2026: practice call — same path, rings the training mobile, belongs to no customer.
 async function startTrainingCall(){
+  openPbxTab();
   callCtx={training:true,id:null};
   $('cl_name').textContent='🎓 Training call (practice)'; $('cl_outcomes').classList.add('hidden');
   $('cl_body').innerHTML='Checking…'; $('callModal').classList.remove('hidden');
   const {data,error}=await sb.rpc('chase_call_training_start');
-  if(error){ $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
+  if(error){ if(pbxWin&&!pbxWin.closed) pbxWin.close(); $('cl_body').innerHTML='<span class="text-red-400">'+esc(error.message)+'</span>'; return; }
   callCtx.id=data.id;
   dialOut(data, '— practice call, nothing is saved to a customer.');
 }
@@ -219,23 +234,35 @@ async function loadTraining(){
 }
 function dialOut(data, tail){
   const pretty=n=>String(n).replace(/^(\d{3})(\d{4})(\d+)$/,'$1 $2 $3');
-  const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-  $('cl_body').innerHTML=`${apple?'Ready to call':'3CX is ringing'} <b class="text-white">${esc(String(data.customer_number).replace(/^(\d{3})(\d{3})(\d+)$/,'$1 $2 $3'))}</b>,
-    showing <b class="text-white">${esc(pretty(data.caller_number))}</b> ${esc(tail)}
-    <div class="text-xs text-slate-500 mt-2">Say the call is recorded. If 3CX doesn't start the call, type this into the 3CX dialler
-    (with "Call using" on Default route): <span class="text-slate-300 select-all">${esc(data.dial)}</span></div>`;
+  const custNo=esc(String(data.customer_number).replace(/^(\d{3})(\d{3})(\d+)$/,'$1 $2 $3'));
+  const showing=`<b class="text-white">${custNo}</b>, showing <b class="text-white">${esc(pretty(data.caller_number))}</b> ${esc(tail)}`;
+  const url=PBX_DIAL+encodeURIComponent(data.dial);
   $('cl_outcomes').classList.remove('hidden');
-  /* iPhone/iPad: a tel: link ALWAYS opens Apple's Phone app, which would dial the coded
-     number from the staff member's own SIM (and fail). So on Apple devices nothing is
-     dialled automatically - staff copy the number and paste it into the 3CX app.
-     Android asks which app to use (choose 3CX, "Always"); computers use 3CX Click2Call. */
-  if(apple){
-    $('cl_body').innerHTML+=`<button class="btn on w-full mt-3" onclick="copyDial(this,'${esc(data.dial)}')">📋 Copy number for the 3CX app</button>
-      <div class="text-xs text-slate-500 mt-1">Then open 3CX, paste it into the keypad and press call.</div>`;
+  if(IS_APPLE){
+    /* iPhone/iPad: a tel: link ALWAYS opens Apple's Phone app, which would dial the coded
+       number from the staff member's own SIM (and fail). Staff copy the number into the 3CX app. */
+    $('cl_body').innerHTML=`Ready to call ${showing}
+      <button class="btn on w-full mt-3" onclick="copyDial(this,'${esc(data.dial)}')">📋 Copy number for the 3CX app</button>
+      <div class="text-xs text-slate-500 mt-1">Then open 3CX, paste it into the keypad and press call. Say the call is recorded.</div>`;
     return;
   }
-  const a=document.createElement('a'); a.href='tel:'+data.dial; a.style.display='none';
-  document.body.appendChild(a); a.click(); a.remove();
+  if(IS_ANDROID){
+    // Android asks which app to use for tel: — choose 3CX, "Always".
+    $('cl_body').innerHTML=`Calling ${showing}
+      <div class="text-xs text-slate-500 mt-2">If Android asks which app to use, choose 3CX and "Always". Say the call is recorded.</div>
+      <button class="btn w-full mt-2" onclick="copyDial(this,'${esc(data.dial)}')">📋 Copy number for 3CX</button>`;
+    const a=document.createElement('a'); a.href='tel:'+data.dial; a.style.display='none';
+    document.body.appendChild(a); a.click(); a.remove();
+    return;
+  }
+  // computer: hand the number to the 3CX web client tab opened during the click
+  let opened=false;
+  try{ if(pbxWin&&!pbxWin.closed){ pbxWin.location.href=url; pbxWin.focus(); opened=true; } }catch(e){}
+  $('cl_body').innerHTML=`3CX has the number ready for ${showing}
+    <div class="text-sm text-white mt-2">${opened?'Go to the 3CX tab and press the <b>green call button</b>.':'Your browser blocked the 3CX tab — use the button below.'}</div>
+    <a class="btn on w-full mt-2 block text-center" href="${url}" target="simtec3cx">Open 3CX with this number</a>
+    <div class="text-xs text-slate-500 mt-2">Say the call is recorded. 3CX must be signed in on this computer, with "Call using" on Default route.
+      If it asks you to sign in, sign in and press the button again.</div>`;
 }
 async function copyDial(btn,dial){
   try{ await navigator.clipboard.writeText(dial); btn.textContent='✓ Copied — paste it into 3CX'; }
