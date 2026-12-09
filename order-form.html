@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sales Order Form — Simtec Therapeutic</title>
-<!-- SIMTEC_BUILD: order-form 2026-10-19 v2 (free items + discount line) -->
+<!-- SIMTEC_BUILD: order-form 2026-12-09 v3 (joint-liability clause named, not numbered: it is clause 13 in v1.1 and 15 in v1.2-1.6) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager"></script>
 <style>
@@ -199,7 +199,7 @@ async function signed(path){
     <div class="f"><div class="v ${o.consultant_account_note?'':'empty'}">${o.consultant_account_note?esc(o.consultant_account_note):'—'}</div></div>
 
     <h2>Section 4 — Declaration &amp; Signature</h2>
-    <p style="font-size:7.5pt;color:#3d4752;margin:0 0 8px">By signing, the applicant(s) confirmed all information provided is accurate and correct, and that they had read and understood the terms of the agreement including the payment obligations. On a joint purchase each applicant is jointly and severally liable for the full amount owing (Terms &amp; Conditions, clause 10).</p>
+    <p style="font-size:7.5pt;color:#3d4752;margin:0 0 8px">By signing, the applicant(s) confirmed all information provided is accurate and correct, and that they had read and understood the terms of the agreement including the payment obligations. On a joint purchase each applicant is jointly and severally liable for the full amount owing (Terms &amp; Conditions, the Joint and Several Liability clause).</p>
     <div class="row">
       <div class="f"><label>Applicant 1</label><div class="sig">
         ${sig1 ? `<img src="${sig1}" alt="Applicant 1 signature">` : '<div class="none">no signature captured</div>'}
