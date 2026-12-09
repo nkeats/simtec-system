@@ -10,7 +10,7 @@
 <script src="https://unpkg.com/@supabase/supabase-js@2.38.4/dist/umd/supabase.js"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-11-16-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-10-01";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="live.js?v=6" defer></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
@@ -310,14 +310,29 @@ async function fetchAllByRef(table, cols, ids, orderCol){
   return out;
 }
 
+// ⚠ PAGED READ (10 Dec 2026). The database returns at most 1000 rows per request and
+// says nothing when it stops. v_delivery_clearance passed 1000 rows on 9 Dec, so a
+// single read was silently dropping 40 orders' clearance. Page it, in a fixed order.
+async function readAllPaged(make, key){
+  let out=[], from=0;
+  while(true){
+    const {data,error}=await make().order(key,{ascending:true}).range(from,from+999);
+    if(error) return {data:null,error};
+    out=out.concat(data||[]);
+    if(!data || data.length<1000) break;
+    from+=1000;
+  }
+  return {data:out,error:null};
+}
 async function load(quiet){
   const {data:rules}=await sb.from('delivery_rules').select('*').order('min_deposit_pct');
   // single source of truth for clearance — same view the home tile counts
-  let {data:clr,error:clrErr}=await sb.from('v_delivery_clearance')
-    .select('order_id,cleared,near_ready,clean_run,run_needed,need_pct,clears_soon,clears_on,payments_to_go,clear_basis,authorisation_lapsed');
+  let {data:clr,error:clrErr}=await readAllPaged(()=>sb.from('v_delivery_clearance')
+    .select('order_id,cleared,near_ready,clean_run,run_needed,need_pct,clears_soon,clears_on,payments_to_go,clear_basis,authorisation_lapsed'),'order_id');
   if(clrErr){   // database not yet carrying the 22 Oct columns — read the ones that have always existed
-    ({data:clr}=await sb.from('v_delivery_clearance')
-      .select('order_id,cleared,near_ready,clean_run,run_needed,need_pct,clears_soon,clears_on,payments_to_go'));
+    ({data:clr,error:clrErr}=await readAllPaged(()=>sb.from('v_delivery_clearance')
+      .select('order_id,cleared,near_ready,clean_run,run_needed,need_pct,clears_soon,clears_on,payments_to_go'),'order_id'));
+    if(clrErr) reportClientError('load delivery clearance for the delivery board', clrErr);
   }
   // delivery zones, so the ready list can be grouped into runnable areas
   const {data:zn}=await sb.from('v_ready_by_zone').select('order_id,zone,suburb');
