@@ -217,16 +217,17 @@ async function load(){
   $("state").textContent="Loading…";
 
   // pull orders
-  const orders = must(await sb.from("sim_orders")
-    .select("id,customer_id,order_date,contract_value,consultant_name,order_status,cancellation_date"),
-    "Loading orders from sim_orders");
+  // ⚠ PAGED (10 Dec 2026). This was one un-paged request: once the book passed 1000
+  // orders the database silently returned only 1000, and a 9 Dec sale
+  // for PJ (row 1040) plus 39 older orders vanished from this report with no error.
+  const orders = await fetchAll("sim_orders",
+    "id,customer_id,order_date,contract_value,consultant_name,order_status,cancellation_date");
 
   // orders whose COMMISSION record was cancelled (pay-run cancel doesn't touch the order itself)
   await loadProductKinds();          // ⚠ before any counting happens
 
   const cxIds=new Set();
-  { const cxs = must(await sb.from("commission_sales").select("sim_order_id,status").eq("status","cancelled"),
-      "Loading cancelled commission records");
+  { const cxs = await fetchAll("commission_sales", "id,sim_order_id,status", q=>q.eq("status","cancelled"));   // paged: same 1000-row cap
     (cxs||[]).forEach(r=>{ if(r.sim_order_id) cxIds.add(r.sim_order_id); }); }
 
   // pull their line items — batched by order id AND paged, so we NEVER hit the
@@ -243,7 +244,7 @@ async function load(){
       const its = must(await sb.from("sim_order_items")
         .select("order_id,product_name,quantity,unit_price,cancelled,cancelled_date")
         .in("order_id",slice)
-        .order("order_id",{ascending:true})
+        .order("order_id",{ascending:true}).order("id",{ascending:true})   // unique order, so pages never overlap or skip
         .range(from,from+PAGE-1),
         "Loading line items from sim_order_items");
       (its||[]).forEach(it=>{ (itemsByOrder[it.order_id]=itemsByOrder[it.order_id]||[]).push(it); });
@@ -413,11 +414,12 @@ function convError(msg){
   $("convBody").style.display="none";
 }
 
-// page every fetch — never trust the 1000-row cap
+// page every fetch — never trust the 1000-row cap. Ordered by id so each page is a
+// fixed slice: unordered pages can overlap or skip rows if anything is edited mid-read.
 async function fetchAll(table, select, where){
   let out=[], from=0; const PAGE=1000;
   while(true){
-    let q=sb.from(table).select(select).range(from,from+PAGE-1);
+    let q=sb.from(table).select(select).order("id",{ascending:true}).range(from,from+PAGE-1);
     if(where) q=where(q);
     const rows=must(await q,"Loading "+table);
     out=out.concat(rows||[]);
@@ -575,6 +577,7 @@ async function loadBook(){
       const res = await sb.from("sim_orders")
         .select("id,customer_id,contract_value,amount_paid_to_date,instalment_amount,payment_frequency,ezidebit_payer_ref,ezidebit_customer_id,order_status,paid_in_full,paid_via_order_id,order_date,delivery_status")
         .eq("order_status","active")
+        .order("id",{ascending:true})   // fixed order, so pages never overlap or skip
         .range(from, from+999);
       if(res.error) throw new Error("Reading orders: "+res.error.message);
       orders = orders.concat(res.data||[]);

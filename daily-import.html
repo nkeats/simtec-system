@@ -210,7 +210,16 @@ async function onFile(file){
     // day can be genuine there.)
     p.dishonours=p.dishonours.filter(r=>!/#\d+$/.test(r._key));
     // match payers to orders
-    const {data:orders}=await sb.from("sim_orders").select("id,ezidebit_payer_ref,amount_paid_to_date").not("ezidebit_payer_ref","is",null);
+    // PAGED (10 Dec 2026): 788 orders carry a payer ref and the database stops at 1000
+    // rows per request without saying so — past that, payments would silently go unmatched.
+    let orders=[];
+    for(let from=0;;from+=1000){
+      const {data:pg,error:oErr}=await sb.from("sim_orders").select("id,ezidebit_payer_ref,amount_paid_to_date")
+        .not("ezidebit_payer_ref","is",null).order("id",{ascending:true}).range(from,from+999);
+      if(oErr) throw new Error("Could not read the orders to match payers against: "+oErr.message);
+      orders=orders.concat(pg||[]);
+      if(!pg || pg.length<1000) break;
+    }
     const norm=r=>String(r||"").replace(/-/g,"").trim();
     const omap={}; (orders||[]).forEach(o=>{ if(o.ezidebit_payer_ref) omap[norm(o.ezidebit_payer_ref)]=o; });
     // fetch existing dedup keys for this settlement date

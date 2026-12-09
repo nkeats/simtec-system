@@ -290,13 +290,27 @@ function renderForward(){
 const UNPACK_DAYS = 21;
 let UNPACK = { rows:[], totals:{} };
 
+// ⚠ PAGED READ (10 Dec 2026). The database returns at most 1000 rows per request and
+// says nothing when it stops. v_delivery_clearance passed 1000 rows on 9 Dec, so a
+// single read was silently dropping 40 orders' clearance. Page it, in a fixed order.
+async function readAllPaged(make, key){
+  let out=[], from=0;
+  while(true){
+    const {data,error}=await make().order(key,{ascending:true}).range(from,from+999);
+    if(error) return {data:null,error};
+    out=out.concat(data||[]);
+    if(!data || data.length<1000) break;
+    from+=1000;
+  }
+  return {data:out,error:null};
+}
 async function loadUnpack(){
   const today = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'Pacific/Auckland'}).format(new Date())+'T00:00:00');
   const horizon = new Date(today); horizon.setDate(horizon.getDate()+UNPACK_DAYS);
   const hIso = localISO(horizon);
 
-  const {data:clr,error}=await sb.from('v_delivery_clearance')
-    .select('order_id,cleared,booked,clears_on,payments_to_go');
+  const {data:clr,error}=await readAllPaged(()=>sb.from('v_delivery_clearance')
+    .select('order_id,cleared,booked,clears_on,payments_to_go'),'order_id');
   if(error){ console.warn('clearance:',error.message); return; }
 
   const keep={};

@@ -101,6 +101,18 @@ checklist.**
 A greyed-out button that will not say why, a blank panel that looks identical to
 an empty one, a "sent" that means "accepted by the API". **Say what happened.**
 
+### ⚠⚠ The database returns at most 1000 rows per request — and says nothing
+
+A page (or edge function) that reads a table or view in one request gets the
+first 1000 rows and no warning. `sim_orders` passed 1000 on 9 Dec 2026: the
+sales report lost that day's newest sale plus 39 older orders, and the
+delivery board lost 40 orders' clearance and fell back to old rules for them.
+
+**Any read that could ever return 1000 rows must be paged** — `.order()` on a
+unique column, then `.range()` in steps of 1000 until a page comes back short.
+Unordered pages can overlap or skip. Narrow reads (one customer, one pay run)
+are fine. Better still, do the sum in a database function and return the answer.
+
 ### ⚠ `exception when others` will disguise your own bug as a real fault
 
 A migration referenced a column that does not exist; the handler reported it as
