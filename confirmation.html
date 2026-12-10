@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-11-12-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-10-01";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="auth.js?v=4" data-roles="admin,manager,office"></script>
 <script src="live.js?v=6" defer></script>
@@ -476,7 +476,9 @@ function pendingCard(o){
     +'<div class="ohead"><div><div class="who">'+esc(fullName(o))+'</div>'
       +'<div class="meta">'+(o.order_no?('Order '+esc(o.order_no)+' · '):'')+fmtDate(o.order_date)+' · '+esc(o.consultant_name||'')+'</div></div>'
       +'<div class="val">'+money(o.contract_value)+'<small>contract value</small></div></div>'
-    +'<div class="obody">'+summaryHTML(o)
+    +'<div class="obody">'
+    +ghlCallBar(id)
+    +summaryHTML(o)
     +'<div class="clh">Call notes</div>'
     +'<textarea class="rvnote callnote" id="note_'+id+'" data-order="'+id+'" placeholder="Type as you talk. Kept as you type, even if the list refreshes, and saved with the order when you accept or send to review.">'+esc(dr.note||'')+'</textarea>'
     +'<div class="notesaved" id="ns_'+id+'">'+(dr.note?'Kept on this computer — saved with the order when you finish.':'')+'</div>'
@@ -510,6 +512,7 @@ function reviewCard(o){
     +'<div class="review-banner">Sent to management review'+(conf.called_by?(' by '+esc(conf.called_by)):'')+'. Decide: accept or cancel.</div>'
     +summaryHTML(o)
     +'<div class="clh">Confirmation checklist</div><div style="margin-bottom:6px">'+ticked+'</div>'
+    +recordingLine(id, conf)
     +(conf.call_note?('<div class="stateline" style="white-space:pre-wrap"><b>Call notes:</b> '+esc(conf.call_note)+'</div>'):'')
     +(conf.review_note?('<div class="stateline"><b>Note:</b> '+esc(conf.review_note)+'</div>'):'')
     +'<textarea class="rvnote" id="note_'+id+'" data-order="'+id+'" placeholder="Management decision note (optional)…">'+esc((draftGet(id).note!=null&&draftGet(id).note!=='')?draftGet(id).note:(conf.review_note||''))+'</textarea>'
@@ -527,7 +530,9 @@ function acceptedCard(o){
     +'<div><div class="who">'+esc(fullName(o))+' <span class="badge g">✓ Accepted</span></div>'
     +'<div class="meta">'+(o.order_no?('Order '+esc(o.order_no)+' · '):'')+fmtDate(o.order_date)+' · '+esc(o.consultant_name||'')
       +(conf.called_by?(' · confirmed by '+esc(conf.called_by)):'')+'</div></div>'
-    +'<div class="val">'+money(o.contract_value)+'<small>contract value</small></div></div></div>';
+    +'<div class="val">'+money(o.contract_value)+'<small>contract value</small></div></div>'
+    +(recordingLine(id, conf)?('<div class="obody">'+recordingLine(id, conf)+'</div>'):'')
+    +'</div>';
 }
 
 
@@ -653,6 +658,84 @@ function gather(id){
   return o;
 }
 
+/* ---------------- 10 Dec 2026: every confirmation call is recorded ----------------
+   Nigel: "we must immediately make it so all confirmation calls are recorded and linked
+   to the customers file". The office number in GHL records every call; a call from a
+   personal phone is recorded nowhere. So the call is made FROM GHL: the button opens the
+   customer's GHL contact (found by phone, or created, by the ghl-call-link function), and
+   on Accept the System asks GHL for the call and stores its id on the confirmation, so the
+   recording can be played from here. Accept is refused when GHL shows no call since the
+   order was taken. If GHL cannot be asked, the decision is still saved and marked
+   'not_verified' — a GHL outage must never stop the office working. */
+const GHL_FN = "https://jvqjoenaungubpoegyvf.supabase.co/functions/v1/ghl-call-link";
+async function ghlFn(body, raw){
+  const { data:{ session } } = await sb.auth.getSession();
+  if(!session) throw new Error("you are not signed in any more — reload the page");
+  const r = await fetch(GHL_FN, { method:"POST", headers:{ "Content-Type":"application/json",
+    "Authorization":"Bearer "+session.access_token, "apikey":"sb_publishable_J4MYTdJJyEaWe-GadpwdYA_upPT2rKw" },
+    body: JSON.stringify(body) });
+  if(raw && r.ok) return r;
+  let out=null; try{ out=await r.json(); }catch(_e){}
+  if(!r.ok || !out || out.ok===false) throw new Error((out && out.error) || ("the call service answered "+r.status));
+  return out;
+}
+function ghlCallBar(id){
+  return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;background:#eef3fb;border:1px solid #c9d6ee;border-radius:10px">'
+    +'<button type="button" class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800" onclick="openGhl(\''+id+'\')">\u{1F4DE} Call in GHL — recorded</button>'
+    +'<span style="font-size:12.5px;color:#3d4a5c">Make the call from GHL (computer or the LeadConnector app). <b>Never from your own phone</b> — that call is not recorded and Accept will not go through.</span>'
+    +'<span id="ghlm_'+id+'" style="font-size:12.5px;width:100%"></span></div>';
+}
+window.openGhl = async function(id){
+  const m=document.getElementById('ghlm_'+id);
+  const w=window.open('about:blank','simtecghl');   /* opened now, so the browser does not block it */
+  if(m){ m.style.color='#3d4a5c'; m.textContent='Opening the customer in GHL…'; }
+  try{
+    const out=await ghlFn({ mode:'link', orderId:id });
+    if(w){ w.location.href=out.url; } else { window.open(out.url,'simtecghl'); }
+    if(m){ m.style.color='#1c6b34'; m.textContent='Opened in GHL'+(out.how==='created'?' (new contact created)':'')+'. Press the call button there.'; }
+  }catch(e){
+    if(w) try{ w.close(); }catch(_e){}
+    reportClientError('open the customer in GHL for the confirmation call', e, id);
+    if(m){ m.style.color='#b4342e'; m.textContent='Could not open GHL: '+(e.message||e)+'. Find the customer in GHL by their mobile and call from there.'; }
+  }
+};
+/* Ask GHL for the call made to this customer since the order was taken. */
+async function checkGhlCall(id){
+  const o=ORDERS.find(x=>x.id===id)||{};
+  try{
+    const out=await ghlFn({ mode:'calls', orderId:id, since:o.created_at||null });
+    const c=(out.calls||[])[0];
+    if(c) return { call_check:'found', ghl_contact_id:out.contactId, ghl_call_id:c.id, ghl_call_at:c.at||null,
+                   ghl_call_seconds:(c.duration!=null?Math.round(Number(c.duration)):null), call_checked_at:nowISO() };
+    return { call_check:'none_found', ghl_contact_id:out.contactId, call_checked_at:nowISO() };
+  }catch(e){
+    reportClientError('check GHL for the recorded confirmation call (decision saved as not verified)', e, id);
+    return { call_check:'not_verified', call_checked_at:nowISO() };
+  }
+}
+window.playRec = async function(id, msgId){
+  const box=document.getElementById('rec_'+id); if(!box) return;
+  box.textContent='Loading the recording…';
+  try{
+    const r=await ghlFn({ mode:'recording', messageId:msgId }, true);
+    const url=URL.createObjectURL(await r.blob());
+    box.innerHTML='<audio controls autoplay src="'+url+'" style="width:100%;max-width:420px"></audio>';
+  }catch(e){
+    reportClientError('play the confirmation-call recording', e, id);
+    box.style.color='#b4342e'; box.textContent='Could not play it: '+(e.message||e);
+  }
+};
+function recordingLine(id, conf){
+  if(conf.ghl_call_id){
+    const secs=conf.ghl_call_seconds; const len=secs!=null?(' · '+Math.floor(secs/60)+'m '+(secs%60)+'s'):'';
+    return '<div class="stateline">\u{1F3A7} Recorded call in GHL'+(conf.ghl_call_at?(' '+esc(new Date(conf.ghl_call_at).toLocaleString('en-NZ',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'}))):'')+len
+      +' · <a href="#" onclick="playRec(\''+id+'\',\''+esc(conf.ghl_call_id)+'\');return false">Play recording</a><div id="rec_'+id+'" style="margin-top:6px"></div></div>';
+  }
+  if(conf.call_check==='not_verified') return '<div class="stateline" style="color:#8a6d1a">⚠ The recorded call could not be checked in GHL when this was saved.</div>';
+  if(conf.call_check==='none_found') return '<div class="stateline" style="color:#b4342e">⚠ No recorded GHL call was found for this customer.</div>';
+  return '';
+}
+
 /* 26 Oct 2026: the call notes also go on the customer's contact history, where the office
    looks later. A failure here is reported, never blocks the decision (which is already saved). */
 async function logCallNote(id, note, outcome){
@@ -684,9 +767,15 @@ window.accept=async function(id){
   const checks=gather(id);
   const boxes=[...document.querySelectorAll('#card_'+id+' .conf-chk')];
   if(!boxes.length || !boxes.every(c=>c.checked)){ setState(id,'Tick all '+boxes.length+' items before accepting.','#b4342e'); return; }
+  setState(id,'Checking GHL for the recorded call…');
+  const call=await checkGhlCall(id);
+  if(call.call_check==='none_found'){
+    setState(id,'No recorded call to this customer was found in GHL since the order was taken. Make the call with "Call in GHL — recorded" above, then press Accept again. (A finished call can take a minute to show.)','#b4342e');
+    return;
+  }
   setState(id,'Saving…');
   const note=((document.getElementById('note_'+id)||{}).value||'').trim()||null;
-  const row={order_id:id,...checks,accepted:true,status:'accepted',called_by:me(),called_at:nowISO(),call_note:note,updated_at:nowISO()};
+  const row={order_id:id,...checks,...call,accepted:true,status:'accepted',called_by:me(),called_at:nowISO(),call_note:note,updated_at:nowISO()};
   const {error}=await upsertConf(row);
   if(error){ reportClientError('save the confirmation checklist / decision', error, id); setState(id,'Couldn\'t save: '+error.message,'#b4342e'); return; }
   try{ await sb.rpc('release_confirmation_call',{p_order:id}); }catch(e){ reportClientError('release the call claim (it expires by itself in ten minutes)', e, id); }
@@ -701,7 +790,10 @@ window.toReview=async function(id){
   const checks=gather(id);
   const note=((document.getElementById('note_'+id)||{}).value||'').trim()||null;
   setState(id,'Sending to review…');
-  const row={order_id:id,...checks,accepted:false,status:'review',called_by:me(),called_at:nowISO(),review_note:note,call_note:note,updated_at:nowISO()};
+  /* A review can follow a call nobody answered, so it is never blocked — but whatever
+     GHL shows is stored, so management can hear the call before deciding. */
+  const call=await checkGhlCall(id);
+  const row={order_id:id,...checks,...call,accepted:false,status:'review',called_by:me(),called_at:nowISO(),review_note:note,call_note:note,updated_at:nowISO()};
   const {error}=await upsertConf(row);
   if(error){ reportClientError('save the confirmation checklist / decision', error, id); setState(id,'Couldn\'t save: '+error.message,'#b4342e'); return; }
   try{ await sb.rpc('release_confirmation_call',{p_order:id}); }catch(e){ reportClientError('release the call claim (it expires by itself in ten minutes)', e, id); }
