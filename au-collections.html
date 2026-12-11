@@ -53,6 +53,11 @@
   button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:7px 13px;
     font-size:12.5px;font-weight:600;cursor:pointer}
   button.ghost{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+  button.callBtn{background:#1c6b34}
+  button.callBtn:disabled{background:#c9d1db;cursor:not-allowed}
+  .lim{font-size:11px;color:var(--muted);margin:3px 0 6px}
+  .lim.full{color:var(--bad);font-weight:700}
+  #recBox{margin-top:10px;padding:9px 11px;border-radius:8px;background:#f3f6fa;font-size:12.5px;display:none}
   dialog{border:0;border-radius:14px;padding:0;width:min(560px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.25)}
   dialog .dh{background:var(--navy);color:#fff;padding:13px 16px;font-weight:700}
   dialog .db{padding:16px}
@@ -157,6 +162,7 @@ window.simtecClient = window.simtecClient || async function(){
 <dialog id="dlg">
   <div class="dh" id="dlgName">Record a call</div>
   <div class="db">
+    <div id="recBox"></div>
     <label>How did you contact them</label>
     <select id="channel">
       <option value="call">Phone call</option>
@@ -257,7 +263,7 @@ const TABS = [
 
 async function load(){
   let res;
-  try{ res = await auCall('list'); }
+  try{ [res] = await Promise.all([auCall('list'), loadLimits()]); }
   catch(e){ $('rows').innerHTML=''; $('empty').style.display='';
     $('empty').textContent='Could not load: '+(e.message||e); return; }
   ALL = res.rows||[];
@@ -402,6 +408,7 @@ function draw(){
       <td>${dt(r.next_payment_date)}</td>
       <td>${r.unlikely?`<div style="color:#5b3a7a;font-size:11.5px"><b>Won't collect</b>${r.unlikely_reason?' — '+esc(r.unlikely_reason):''}${r.unlikely_marked_by?'<br>'+esc(r.unlikely_marked_by):''}</div>`:''}${r.last_contacted?`${esc(r.last_outcome||'')}<div class="muted" style="font-size:11.5px">${r.last_channel?esc(r.last_channel)+' · ':''}${dt(r.last_contacted)}${r.next_action?' · back on '+dt(r.next_action):''}</div>`:'<span class="muted">never</span>'}</td>
       <td style="white-space:nowrap">
+        ${callCell(r)}
         <button data-p="${esc(r.payer_id)}" class="logBtn">Log a call</button>
         <button data-p="${esc(r.payer_id)}" data-n="${esc(r.name||'')}"
                 data-a="${esc(r.address1||'')}" data-c="${esc(r.city||'')}"
@@ -416,17 +423,135 @@ function draw(){
   }).join('');
 
   document.querySelectorAll('.logBtn').forEach(b => b.onclick = () => openLog(b.dataset.p));
+  document.querySelectorAll('.callBtn').forEach(b => b.onclick = () => callNow(b.dataset.p, b));
   document.querySelectorAll('.visitBtn').forEach(b => b.onclick = () =>
     openVisit(b.dataset.p, b.dataset.n, b.dataset.a, b.dataset.c));
   wireUnlikely();
 }
 
-function openLog(payer){
+function openLog(payer, fromCall){
   CURRENT = ALL.find(r => String(r.payer_id)===String(payer));
   if(!CURRENT) return;
   $('dlgName').textContent = 'Call: ' + (CURRENT.customer||CURRENT.payer_id);
   $('promised').value=''; $('note').value=''; $('nextAction').value=''; $('noteMsg').textContent='';
+  REC = null; $('recBox').style.display='none'; $('recBox').innerHTML='';
+  if(fromCall){ $('channel').value='call'; findRecording(payer, fromCall); }
   $('dlg').showModal();
+}
+
+/* ==========================================================================
+   CALL BUTTON — 12 Dec 2026. [stated] Nigel: "can we put the call button the
+   system just like NZ". Calls go through GHL AUSTRALIA, whose "Best choice"
+   setting picks which number to ring from and records the call.
+   Press Call → the customer opens in GHL in a new tab → press the phone icon
+   there → when you come back to this tab, "Log a call" opens by itself.
+   ⚠ THE AUSTRALIAN RULES (ACCC/ASIC debt collection guideline) are checked by
+     the au-call function before GHL opens — at most 3 contacts a week and 10 a
+     month per customer, 7:30am–9pm weekdays / 9am–9pm weekends in the
+     CUSTOMER'S state, no public holidays. The page shows the same thing so the
+     button is greyed out before anyone presses it, but the server decides.
+   ⚠ The counts come from what is LOGGED — a call nobody logs cannot be counted,
+     which is why "Log a call" opens on its own when you come back.
+   ========================================================================== */
+const CALL_URL = "https://jvqjoenaungubpoegyvf.supabase.co/functions/v1/au-call";
+let LIM = {counts:{}, week_max:3, month_max:10, ok:false}, PENDING = null, REC = null;
+
+async function callFn(body, raw){
+  const sb = await window.simtecClient();
+  if(!sb) throw new Error('Not signed in — refresh the page and sign in.');
+  const s = await sb.auth.getSession();
+  const token = s && s.data && s.data.session ? s.data.session.access_token : '';
+  if(!token) throw new Error('Your session has expired — refresh and sign in again.');
+  const r = await fetch(CALL_URL, { method:'POST',
+    headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+token, apikey:NZ_KEY },
+    body: JSON.stringify(body) });
+  if(raw) return r;
+  let d={}; try{ d = await r.json(); }catch(e){}
+  if(!r.ok || d.ok===false) { const e = new Error(d.error || ('Server said '+r.status)); e.blocked = d.blocked; throw e; }
+  return d;
+}
+
+async function loadLimits(){
+  try{ const d = await callFn({mode:'limits'}); LIM = Object.assign({ok:true}, d); }
+  catch(e){ LIM = {counts:{}, week_max:3, month_max:10, ok:false, err:e.message}; }
+}
+
+const ZONES = {QLD:'Australia/Brisbane',NSW:'Australia/Sydney',ACT:'Australia/Sydney',VIC:'Australia/Melbourne',
+               TAS:'Australia/Hobart',SA:'Australia/Adelaide',NT:'Australia/Darwin',WA:'Australia/Perth'};
+/* the same check the server makes — only for greying the button early */
+function hoursNow(state){
+  const st = String(state||'').trim().toUpperCase();
+  const zones = ZONES[st] ? [ZONES[st]] : [...new Set(Object.values(ZONES))];
+  for(const tz of zones){
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-AU',{timeZone:tz,hour:'2-digit',minute:'2-digit',weekday:'short',hourCycle:'h23'})
+      .formatToParts(new Date()).map(x=>[x.type,x.value]));
+    const mins = Number(p.hour)*60+Number(p.minute), wkend = /^(Sat|Sun)/.test(p.weekday);
+    if(mins < (wkend?540:450) || mins >= 1260)
+      return `Too early or late to call — it is ${p.hour}:${p.minute} ${ZONES[st]?'in '+st:'somewhere in Australia (state not on file)'}. Calls: ${wkend?'9am':'7:30am'}–9pm their time.`;
+  }
+  return null;
+}
+
+function callCell(r){
+  if(!r.mobile) return '';
+  const d = String(r.payer_id||'').replace(/\D/g,'');
+  const c = (LIM.counts||{})[d] || {wk:0, mo:0};
+  const full = c.wk >= LIM.week_max || c.mo >= LIM.month_max;
+  const hrs = hoursNow(r.state);
+  const why = full ? `Limit reached — ${c.wk} contact${c.wk===1?'':'s'} this week, ${c.mo} this month (max ${LIM.week_max} a week, ${LIM.month_max} a month).` : hrs;
+  return `<button class="callBtn" data-p="${esc(r.payer_id)}" ${why?'disabled':''} title="${esc(why||'Opens this customer in GHL Australia — press the phone icon there')}">&#9742; Call</button>
+    <div class="lim ${full?'full':''}">${LIM.ok ? `${c.wk}/${LIM.week_max} this week &middot; ${c.mo}/${LIM.month_max} this month` : 'contact count unavailable'}</div>`;
+}
+
+async function callNow(payer, btn){
+  /* The tab is opened FIRST, inside the click, or the browser blocks it as a pop-up. */
+  const w = window.open('', '_blank');
+  if(w) w.opener = null;            // GHL's page gets no handle back to this one
+  btn.disabled = true; const t = btn.innerHTML; btn.textContent = 'Opening…';
+  try{
+    const d = await callFn({mode:'link', payer_id: payer});
+    if(w) w.location = d.url; else location.href = d.url;
+    PENDING = { payer, since: new Date(Date.now() - 60000).toISOString() };
+    say('Opened in GHL Australia — press the phone icon there. "Log a call" will open when you come back to this tab.');
+  }catch(e){
+    if(w) w.close();
+    alert((e.blocked ? 'Not allowed to call this customer now.\n\n' : 'Could not open the call.\n\n') + (e.message||e));
+  }finally{ btn.disabled = false; btn.innerHTML = t; }
+}
+
+/* Coming back to this tab after a call → log it while it is fresh. */
+function backFromCall(){
+  if(document.visibilityState !== 'visible' || !PENDING) return;
+  const p = PENDING; PENDING = null;
+  if($('dlg').open) return;
+  openLog(p.payer, p.since);
+}
+document.addEventListener('visibilitychange', backFromCall);
+window.addEventListener('focus', backFromCall);
+
+/* Find the call GHL recorded, so it can be played and its reference kept with
+   the note. ⚠ If GHL cannot be asked, SAY SO — never let it look like no call
+   was made. */
+async function findRecording(payer, since){
+  const box = $('recBox');
+  box.style.display='block'; box.textContent = 'Looking for the recorded call in GHL…';
+  try{
+    const d = await callFn({mode:'calls', payer_id: payer, since});
+    const c = (d.calls||[])[0];
+    if(!c){ box.innerHTML = 'No call found in GHL yet — if you just hung up, it can take a minute to appear. The note still saves.'; return; }
+    REC = c;
+    const secs = Number(c.duration)||0;
+    box.innerHTML = `<b>Call found in GHL</b> — ${esc(c.status||'')} ${secs?'· '+Math.floor(secs/60)+'m '+(secs%60)+'s':''}
+      <button type="button" class="ghost" id="playRec" style="margin-left:8px;padding:4px 10px">&#9654; Play</button>`;
+    $('playRec').onclick = async () => {
+      try{ const r = await callFn({mode:'recording', messageId: c.id}, true);
+        if(!r.ok){ let j={}; try{ j=await r.json(); }catch(_){}; throw new Error(j.error||('Server said '+r.status)); }
+        const a = new Audio(URL.createObjectURL(await r.blob())); a.play();
+      }catch(e){ alert('Could not play it: ' + (e.message||e)); }
+    };
+  }catch(e){
+    box.innerHTML = 'Could not check GHL for the recording (' + esc(e.message||e) + '). The call is still recorded in GHL, and the note still saves.';
+  }
 }
 $('closeDlg').onclick = () => $('dlg').close();
 
@@ -453,7 +578,9 @@ $('saveNote').onclick = async () => {
     payer_id: String(CURRENT.payer_id).replace(/\D/g,''),
     channel: $('channel').value,
     outcome: $('outcome').value,
-    note: $('note').value.trim() || null,
+    /* keep the GHL recording's reference with the note, so the call can be found again */
+    note: ([$('note').value.trim(), REC ? `[GHL call ${REC.id}${REC.duration?', '+REC.duration+'s':''}]` : '']
+            .filter(Boolean).join(' ')) || null,
     promised_amt: $('promised').value ? Number($('promised').value) : null,
     next_action: $('nextAction').value || null
   };
