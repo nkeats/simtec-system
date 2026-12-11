@@ -54,16 +54,18 @@ body{font-family:system-ui,sans-serif}
 </div>
 
 <script>
-// ── The five messages. Day 1 unchanged. Each day is firmer than the last. ──
+// ── The five messages. Each day is firmer than the last. ──
+// 11 Dec 2026: day 1 reworded on Nigel's instruction — it now says WE will call them,
+// instead of asking them to call us (standing rule: never rely on the customer acting).
 const MESSAGES = {
-  1: n => `Hi ${n}, this is Simtec Therapeutic. You've missed a payment - it's important, so reach out to us right now. We're here to listen and support you, and will work with you to get things back on track. Don't delay - call us on 09 886 9897 and we'll help.`,
+  1: n => `Hi ${n}, this is Simtec Therapeutic. Your latest payment didn't go through. One of our team will be calling you to help get it sorted. We're here to support you. If you'd like to talk sooner, call us on 09 886 9897.`,
   2: n => `Hi ${n}, you're a AAA client with Simtec Therapeutic. We noticed you missed a payment. Please call 09 886 9897 so we can help you keep your AAA rating.`,
   3: n => `Hi ${n}, we still haven't heard about your missed payment. We'd much rather help than see you lose your AAA rating. Please call 09 886 9897 today.`,
   4: n => `Hi ${n}, your Simtec account is still behind and we haven't been able to reach you. The longer this is left, the harder it gets to fix. Please call 09 886 9897 today so we can agree a plan.`,
   5: n => `Hi ${n}, your Simtec account remains in arrears and we've had no response from you. Ezidebit charges an $11.50 fee for each default. We are trying to save you from incurring this fee. If we don't hear from you, your account will be referred for further action. Call 09 886 9897 now.`
 };
 const DAY_NOTE = {
-  1:"First contact — warm, supportive, asks them to call.",
+  1:"First contact — warm, supportive, tells them we will be calling.",
   2:"Reminds them they're a AAA client and what's at stake.",
   3:"Notes the silence; the AAA rating is now clearly at risk.",
   4:"Firmer and factual — this is getting harder to fix.",
