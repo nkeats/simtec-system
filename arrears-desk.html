@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Simtec — Arrears desk</title>
+<script src="https://unpkg.com/@supabase/supabase-js@2.38.4/dist/umd/supabase.js"></script>
+<script src="auth.js?v=3" data-roles="admin,manager,office"></script>
+<!-- =============================================================================
+  ARREARS DESK — 11 Dec 2026
+  [stated] Nigel: "create it and put it somewhere in the system that makes it easy and
+  obvious for the girls but keeps it apart from the main system".
+  One screen for Lesina and Ellie: three lists (Failed payments / Not yet delivered /
+  Delivered), one customer at a time, call through 3CX, save what happened.
+
+  ⚠ NOTHING ABOUT WHO IS BEHIND, OR WHO MAY BE CALLED, IS DECIDED ON THIS PAGE.
+    The list          : arrears_desk_list()   (one call — no 1000-row limit)
+    Starting a call   : chase_call_start()    (same one arrears.html uses)
+    Saving the outcome: chase_call_outcome()
+    A customer rang us: arrears_log_inbound()
+    Holding a customer: arrears_claim()       (so two people never work the same one)
+    Pause / clear flag: arrears_set_case()
+    Card payment      : Stripe-staff-session  (Stripe's own page — the card number never
+                                               touches this page or our database)
+  ⚠ NO TEXTS ARE SENT FROM THIS PAGE. [stated] Nigel: no extra texts on top of the
+    usual arrears texts; we take payment and bank details on the call ourselves.
+  ⚠ Never type bank account or card numbers into a note.
+  Rules proved nightly by test_arrears_desk() and test_chase_calls().
+============================================================================== -->
+<style>
+:root{--navy:#122347;--ink:#1b2a41;--sub:#64748b;--line:#dfe5ee;--bg:#f3f5f9;--card:#fff;
+  --red:#b4342e;--redbg:#fdecec;--amber:#a86a00;--amberbg:#fff6e0;--green:#1c6b34;--greenbg:#e8f5ec;--blue:#1d4ed8;--bluebg:#e8efff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+a{color:var(--navy)}
+header{background:var(--navy);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header .t{font-weight:800;font-size:18px;letter-spacing:.3px}
+header .who{margin-left:auto;font-size:12.5px;opacity:.85}
+header a{color:#cbd5e1;font-size:12.5px;text-decoration:none}
+.tabs{display:flex;gap:6px;padding:12px 20px 0;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:#fff;border-radius:10px 10px 0 0;padding:10px 16px;font-weight:700;cursor:pointer;color:var(--sub);font-size:14px}
+.tab.on{background:var(--card);color:var(--navy);border-bottom-color:#fff;box-shadow:0 -2px 0 var(--navy) inset}
+.tab .c{display:inline-block;min-width:22px;padding:1px 7px;border-radius:20px;background:#e9edf3;color:var(--ink);font-size:12px;margin-left:6px}
+.tab.fail .c{background:var(--red);color:#fff}
+.wrap{display:grid;grid-template-columns:minmax(380px,1fr) minmax(420px,520px);gap:16px;padding:0 20px 20px}
+@media (max-width:980px){.wrap{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:0 12px 12px 12px;padding:14px}
+.strip{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.pill{background:#f6f8fb;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--sub)}
+.pill b{display:block;font-size:19px;color:var(--ink)}
+.note{border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:10px}
+.note.red{background:var(--redbg);color:var(--red);border:1px solid #efc6c2}
+.note.amber{background:var(--amberbg);color:#6b4a00;border:1px solid #f0dca8}
+.note.blue{background:var(--bluebg);color:#1e3a8a;border:1px solid #c9d7fb}
+.note.green{background:var(--greenbg);color:var(--green);border:1px solid #bcdcc6}
+.list{max-height:calc(100vh - 230px);overflow-y:auto;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 8px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:#f7f9fc}
+.row.sel{background:#eef3ff;box-shadow:3px 0 0 var(--navy) inset}
+.row.dim{opacity:.55}
+.row .nm{font-weight:700}
+.row .sm{font-size:12px;color:var(--sub)}
+.chip{display:inline-block;border-radius:20px;padding:2px 9px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.chip.call{background:var(--navy);color:#fff}
+.chip.cbdue,.chip.broken{background:var(--red);color:#fff}
+.chip.cblater,.chip.wait{background:var(--amberbg);color:#6b4a00}
+.chip.done{background:var(--greenbg);color:var(--green)}
+.chip.paused{background:#e9edf3;color:var(--sub)}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:700;background:#e9edf3;color:var(--ink);margin-right:4px}
+.tag.hot{background:var(--redbg);color:var(--red)}
+.side{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;align-self:start;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}
+.side h2{margin:0 0 2px;font-size:20px}
+.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.kv div{background:#f6f8fb;border-radius:9px;padding:7px 9px}
+.kv .k{font-size:11px;color:var(--sub)}
+.kv .v{font-weight:700}
+.btn{border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:9px;padding:9px 13px;font-weight:700;font-size:13.5px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.big{width:100%;padding:14px;font-size:16px;border:none;background:#16803c;color:#fff;margin-top:6px}
+.btn.navy{background:var(--navy);color:#fff;border:none}
+.btn.red{background:var(--red);color:#fff;border:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.out{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.out .btn{text-align:left;padding:11px 12px}
+.out .btn.pri{background:var(--greenbg);border-color:#bcdcc6;color:var(--green)}
+label.f{display:block;font-size:12px;color:var(--sub);margin:10px 0 4px}
+input,textarea,select{width:100%;padding:9px 10px;border:1px solid #cbd4df;border-radius:8px;font:inherit}
+.script{background:#f6f8fb;border:1px dashed #cbd4df;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+.script ol{margin:6px 0 0 18px;padding:0}
+.hist{font-size:12.5px;color:var(--sub);margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.err{color:var(--red);font-weight:600}
+.muted{color:var(--sub)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <span class="t">📞 Arrears desk</span>
+  <span id="asAt" style="font-size:12.5px;opacity:.85">Loading…</span>
+  <span class="who" id="who"></span>
+  <a href="home.html">Main system ›</a>
+</header>
+
+<div class="tabs" id="tabs">
+  <button class="tab fail" data-tab="failed">Failed payments<span class="c" id="c_failed">–</span></button>
+  <button class="tab" data-tab="not_delivered">Not yet delivered<span class="c" id="c_not_delivered">–</span></button>
+  <button class="tab" data-tab="delivered">Delivered<span class="c" id="c_delivered">–</span></button>
+</div>
+
+<div class="wrap">
+  <div class="panel">
+    <div id="tabNote"></div>
+    <div class="strip" id="strip"></div>
+    <div class="list" id="list"><div class="muted" style="padding:12px">Loading…</div></div>
+  </div>
+  <div class="side" id="side"><div class="muted">Pick a customer from the list. The list is in the order to work it: call-backs that are due, broken promises, then everyone still to call.</div></div>
+</div>
+
+<script>
+const sb = supabase.createClient("https://jvqjoenaungubpoegyvf.supabase.co","sb_publishable_J4MYTdJJyEaWe-GadpwdYA_upPT2rKw");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => n==null ? "—" : "$" + Number(n).toLocaleString("en-NZ",{minimumFractionDigits:2,maximumFractionDigits:2});
+const nzDate = d => d ? new Date(String(d).length===10 ? d+"T12:00:00" : d).toLocaleDateString("en-NZ",{weekday:"short",day:"numeric",month:"short",timeZone:"Pacific/Auckland"}) : "—";
+const nzTime = d => d ? new Date(d).toLocaleString("en-NZ",{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit",timeZone:"Pacific/Auckland"}) : "—";
+const phone = m => { const d = String(m||"").replace(/[^0-9+]/g,""); const n = d.startsWith("+64") ? "0"+d.slice(3) : d;
+  return n ? n.replace(/^(0\d{2})(\d{3})(\d+)$/, "$1 $2 $3") : ""; };
+const first = n => String(n||"").trim().split(/\s+/)[0] || "them";
+
+const NEXT = {
+  callback_due:  ["cbdue","Call back now"],
+  promise_broken:["broken","Promise missed"],
+  call:          ["call","To call"],
+  callback_later:["cblater","Call back later"],
+  promise_waiting:["wait","Promised"],
+  done_today:    ["done","Spoken today"],
+  paused:        ["paused","Paused"]
+};
+const OUT_LABEL = {promise_to_pay:"Will pay by a date",paid_now:"Paid by card on the call",arrangement:"Arrangement",
+  refused:"Refused",wrong_number:"Wrong number",left_message:"Left a message",no_answer:"No answer",spoke:"Spoke to them",
+  callback:"Asked for a call back",new_bank_details:"Gave new bank details",wants_cancel:"Wants to cancel",hardship:"Hardship or dispute",other:"Other"};
+
+let DATA = {rows:[]}, TAB = "failed", SEL = null, CALL = null, LOADING = false, LOADERR = "";
+let BLOCKED = {}, FLASH = null;   // who else holds a customer; the last "saved" message (survive the refresh)
+try { const t = localStorage.getItem("arrearsDeskTab"); if (t) TAB = t; } catch(e) {}
+
+/* ---------- loading -------------------------------------------------------- */
+async function load(){
+  if (LOADING) return; LOADING = true;
+  const { data, error } = await sb.rpc("arrears_desk_list");
+  LOADING = false;
+  if (error) { LOADERR = error.message; $("asAt").innerHTML = '<span style="color:#ffb4ae">Couldn\'t load the list: '+esc(error.message)+' — it will try again in a minute.</span>'; if(!DATA.rows.length) $("list").innerHTML = '<div class="note red">Couldn\'t load the list: '+esc(error.message)+'</div>'; return; }
+  LOADERR = ""; DATA = data || {rows:[]};
+  $("asAt").textContent = "Updated " + new Date().toLocaleTimeString("en-NZ",{hour:"numeric",minute:"2-digit"});
+  render();
+}
+
+function rowsFor(tab){ return (DATA.rows||[]).filter(r => r.tab === tab); }
+function toCall(r){ return ["callback_due","promise_broken","call"].includes(r.next); }
+
+function render(){
+  for (const t of ["failed","not_delivered","delivered"]) {
+    $("c_"+t).textContent = rowsFor(t).filter(toCall).length;
+    $("c_"+t).title = rowsFor(t).length + " on this list, " + rowsFor(t).filter(toCall).length + " to call now";
+  }
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === TAB));
+  const rows = rowsFor(TAB);
+  const cnt = k => rows.filter(r => r.next === k).length;
+  $("strip").innerHTML =
+    `<div class="pill"><b>${rows.filter(toCall).length}</b>to call now</div>
+     <div class="pill"><b>${cnt("callback_due")}</b>call-backs due</div>
+     <div class="pill"><b>${cnt("promise_broken")}</b>promises missed</div>
+     <div class="pill"><b>${cnt("done_today")}</b>spoken to today</div>
+     <div class="pill"><b>${rows.length}</b>on this list</div>`;
+  let note = "";
+  if (TAB === "failed") {
+    note = `<div class="note red"><b>Call every one of these today.</b> Payments Ezidebit reported as failed in the last 3 days, where nothing has been paid since. A customer leaves this list once you've spoken to them; if they're still behind they move to their usual list.</div>`;
+    if (DATA.unmatched_failures_3d > 0) note += `<div class="note amber">${DATA.unmatched_failures_3d} failed payment${DATA.unmatched_failures_3d==1?"":"s"} in the last 3 days couldn't be matched to a customer in the system, so they aren't on this list. Tell Nigel.</div>`;
+  } else if (TAB === "delivered") {
+    note = `<div class="note blue">Customers who have their mattress and missed a payment in the last 4 weeks.</div>`;
+  } else {
+    note = `<div class="note blue">Customers behind on payments whose order hasn't been delivered yet.</div>`;
+  }
+  $("tabNote").innerHTML = note;
+  if (!rows.length) { $("list").innerHTML = `<div class="note green" style="margin-top:10px">Nobody on this list right now.</div>`; return; }
+  $("list").innerHTML = rows.map(r => {
+    const [cls, lbl] = NEXT[r.next] || ["call","To call"];
+    const extra = r.next==="callback_due"||r.next==="callback_later" ? " · "+nzTime(r.callback_at)
+                : r.next==="promise_broken"||r.next==="promise_waiting" ? " · "+nzDate(r.promise_date) : "";
+    const why = TAB==="failed"
+      ? `<span class="tag ${/First payment|stopped|in a row/.test(r.why)?"hot":""}">${esc(r.why)}</span>${esc(r.fail_reason||"")} · debit ${nzDate(r.fail_debit)}`
+      : `${r.behind_by>0?"Behind "+money(r.behind_by):""}${r.last_failed?" · last failed "+nzDate(r.last_failed):""}`;
+    const last = r.last_call_at ? `Last: ${esc(OUT_LABEL[r.last_outcome]||"call not finished")} · ${nzTime(r.last_call_at)}${r.last_call_by?" · "+esc(r.last_call_by):""}` : "Not called yet";
+    const flag = r.flag ? ` <span class="tag hot">${r.flag==="wants_cancel"?"Wants to cancel":"Hardship / dispute"}</span>` : "";
+    const held = r.claimed_by_name ? ` <span class="tag">🔒 ${esc(r.claimed_by_name)} has this open</span>` : "";
+    return `<div class="row ${SEL===r.order_id?"sel":""} ${r.next==="paused"||r.next==="done_today"?"dim":""}" onclick="pick('${r.order_id}')">
+      <div><div class="nm">${esc(r.name)}${flag}${held}</div><div class="sm">${why}</div><div class="sm">${last}</div></div>
+      <div style="text-align:right"><span class="chip ${cls}">${lbl}${extra}</span><div class="sm" style="margin-top:4px">${money(r.instalment)} ${esc(r.frequency||"")}</div></div>
+    </div>`;
+  }).join("");
+  if (SEL) { const r = (DATA.rows||[]).find(x => x.order_id === SEL); if (r && !CALL) drawSide(r); }
+}
+
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  TAB = b.dataset.tab; try { localStorage.setItem("arrearsDeskTab", TAB); } catch(e) {}
+  render();
+});
+
+/* ---------- picking a customer (and holding them) ------------------------- */
+let claimTimer = null;
+async function pick(id){
+  if (CALL && CALL.id && !CALL.saved) { alert("Save how the call went first."); return; }
+  if (SEL && SEL !== id) release(SEL);
+  SEL = id; CALL = null; FLASH = null;
+  const r = (DATA.rows||[]).find(x => x.order_id === id); if (!r) return;
+  render(); drawSide(r);
+  const { data, error } = await sb.rpc("arrears_claim", { p_order: id });
+  if (error) { $("claimMsg").innerHTML = `<div class="note red">Couldn't hold this customer for you: ${esc(error.message)}</div>`; return; }
+  if (data && data.ok === false) {
+    BLOCKED[id] = { by: data.by || "Someone", until: data.until };
+    drawSide(r);
+    return;
+  }
+  delete BLOCKED[id];
+  clearInterval(claimTimer);
+  claimTimer = setInterval(() => { if (SEL) sb.rpc("arrears_claim", { p_order: SEL }); }, 5*60*1000);
+}
+function release(id){ clearInterval(claimTimer); sb.rpc("arrears_claim", { p_order: id, p_release: true }).then(()=>{}); }
+window.addEventListener("beforeunload", e => {
+  if (CALL && CALL.id && !CALL.saved) { e.preventDefault(); e.returnValue = ""; return; }
+  if (SEL) release(SEL);
+});
+
+function drawSide(r){
+  const fn = esc(first(r.name));
+  const fail = r.tab === "failed"
+    ? `<div class="note red"><b>${esc(r.why)}.</b> ${esc(r.fail_reason||"Payment failed")} — debit of ${nzDate(r.fail_debit)}, reported ${nzTime(r.first_reported)}.${
+        r.why==="First payment ever" ? " This is their first instalment — call now, before it becomes a habit." :
+        r.why==="Debit stopped by customer" ? " They stopped the direct debit themselves — find out why." : ""}</div>` : "";
+  const flag = r.flag ? `<div class="note amber"><b>${r.flag==="wants_cancel"?"Wants to cancel":"Hardship or dispute"}.</b> ${esc(r.flag_note||"")}
+      <div style="margin-top:6px"><button class="btn" onclick="clearFlag('${r.order_id}')">Dealt with — clear this</button></div></div>` : "";
+  const paused = r.paused_until ? `<div class="note blue">Calls paused until <b>${nzDate(r.paused_until)}</b>. <button class="btn" style="margin-left:6px" onclick="unpause('${r.order_id}')">Un-pause</button></div>` : "";
+  const promise = r.promise_date ? `<div class="note ${r.next==="promise_broken"?"red":"amber"}">${r.next==="promise_broken"?"<b>Promise missed.</b> ":""}Promised ${r.promise_amount?money(r.promise_amount)+" ":""}by ${nzDate(r.promise_date)} (agreed ${nzDate(r.promise_made)}). Nothing has been paid since.</div>` : "";
+  const cb = r.callback_at ? `<div class="note ${r.next==="callback_due"?"red":"amber"}">Asked to be called back <b>${nzTime(r.callback_at)}</b>.</div>` : "";
+  const blk = BLOCKED[r.order_id] && new Date(BLOCKED[r.order_id].until) > new Date() ? BLOCKED[r.order_id]
+            : (r.claimed_by_name ? { by: r.claimed_by_name } : null);
+  const blockNote = blk ? `<div class="note amber"><b>${esc(blk.by)} has this customer open</b>${blk.until?" (until "+new Date(blk.until).toLocaleTimeString("en-NZ",{hour:"numeric",minute:"2-digit"})+")":""}. Pick someone else so you don't both ring them.</div>` : "";
+  const flash = FLASH && FLASH.order === r.order_id ? `<div class="note green">${FLASH.html}</div>` : "";
+  $("side").innerHTML = `
+    <div id="claimMsg">${blockNote}${flash}</div>
+    <h2>${esc(r.name)}</h2>
+    <div class="muted">${esc(phone(r.mobile)||"No mobile on file")} · ${r.delivery_status==="delivered"?"Delivered":"Not delivered yet"}${r.consultant?" · sold by "+esc(r.consultant):""}
+      · <a href="customer-detail.html?cust=${esc(r.customer_id)}" target="_blank" rel="noopener">Full customer page ↗</a></div>
+    ${fail}${flag}${paused}${promise}${cb}
+    <div class="kv">
+      <div><div class="k">Behind by</div><div class="v">${money(r.behind_by)}</div></div>
+      <div><div class="k">Payment</div><div class="v">${money(r.instalment)} ${esc(r.frequency||"")}</div></div>
+      <div><div class="k">Still owing</div><div class="v">${money(r.owed)}</div></div>
+      <div><div class="k">Last paid</div><div class="v">${nzDate(r.last_paid)}</div></div>
+      <div><div class="k">Last failed</div><div class="v">${nzDate(r.last_failed)}</div></div>
+      <div><div class="k">Calls today</div><div class="v">${r.calls_today||0}${r.reached_today?" · spoken":""}</div></div>
+    </div>
+    <div id="callArea">
+      <button class="btn big" id="callBtn" onclick="startCall()" ${blk?"disabled":""}>📞 Call ${fn} through 3CX</button>
+      <div class="grid2" style="margin-top:8px">
+        <button class="btn" onclick="theyRang()">☎ They rang us — record it</button>
+        <button class="btn" onclick="pauseAsk()">Pause calls until…</button>
+      </div>
+      <div class="script"><b>What to say</b>
+        <ol>
+          <li>"Hi, is that ${fn}? It's [your name] from Simtec Therapeutic. Just so you know, this call is recorded."</li>
+          <li>"Your payment of ${money(r.instalment)} didn't go through${r.fail_debit?" on "+nzDate(r.fail_debit):""}. Is everything OK?"</li>
+          <li>Listen. Then fix it now: take the payment by card on this call, or take new bank details, or agree a date.</li>
+          <li>Never leave it to them to do later — we do it for them while they're on the phone.</li>
+        </ol></div>
+    </div>
+    <div class="hist">${r.last_call_at?`Last call: <b>${esc(OUT_LABEL[r.last_outcome]||"not finished")}</b> · ${nzTime(r.last_call_at)}${r.last_call_by?" · "+esc(r.last_call_by):""}${r.last_note?`<br>“${esc(r.last_note)}”`:""}`:"No calls logged yet."}
+      <br>The usual automatic arrears texts still go out on their own — nothing extra is sent from this page.</div>`;
+}
+
+/* ---------- 3CX dialling (same pattern as arrears.html) ------------------- */
+// On a computer the call goes to the 3CX web client by address; on an iPhone the number is copied
+// for the 3CX app (a tel: link would use the staff member's own SIM); on Android a tel: link (choose 3CX).
+const PBX_DIAL = "https://simtectp.3cx.co.nz/#/call?phone=";
+const IS_APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+let pbxWin = null;
+function openPbxTab(){ if (IS_APPLE||IS_ANDROID) return; try { pbxWin = window.open("", "simtec3cx"); } catch(e) { pbxWin = null; } }
+
+async function startCall(){
+  const r = (DATA.rows||[]).find(x => x.order_id === SEL); if (!r) return;
+  openPbxTab();                                   // must happen inside the click, before any await
+  const b = $("callBtn"); b.disabled = true; b.textContent = "Checking…";
+  const { data, error } = await sb.rpc("chase_call_start", { p_order: r.order_id });
+  if (error) {
+    if (pbxWin && !pbxWin.closed) pbxWin.close();
+    b.disabled = false; b.textContent = "📞 Call " + first(r.name) + " through 3CX";
+    $("claimMsg").innerHTML = `<div class="note red">${esc(error.message)}</div>`; return;
+  }
+  CALL = { id: data.id, order: r.order_id, saved: false, inbound: false };
+  const pretty = n => String(n).replace(/^(\d{3})(\d{3,4})(\d+)$/, "$1 $2 $3");
+  const showing = `<b>${esc(pretty(data.customer_number))}</b>, showing our number <b>${esc(pretty(data.caller_number))}</b>`;
+  const url = PBX_DIAL + encodeURIComponent(data.dial);
+  let how;
+  if (IS_APPLE) {
+    how = `Ready to call ${showing}. <button class="btn navy" style="width:100%;margin-top:8px" onclick="copyDial(this,'${esc(data.dial)}')">📋 Copy the number for the 3CX app</button>
+           <div class="muted" style="margin-top:4px">Open 3CX, paste it into the keypad, press call.</div>`;
+  } else if (IS_ANDROID) {
+    how = `Calling ${showing}. If Android asks which app, choose 3CX and "Always".
+           <button class="btn" style="width:100%;margin-top:8px" onclick="copyDial(this,'${esc(data.dial)}')">📋 Copy the number for 3CX</button>`;
+    const a = document.createElement("a"); a.href = "tel:" + data.dial; a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove();
+  } else {
+    let opened = false;
+    try { if (pbxWin && !pbxWin.closed) { pbxWin.location.href = url; pbxWin.focus(); opened = true; } } catch(e) {}
+    how = `3CX has the number ready: ${showing}.<div style="margin-top:6px">${opened ? "Go to the <b>3CX tab</b> and press the green call button." : "Your browser blocked the 3CX tab — use the button below."}</div>
+           <a class="btn navy" style="display:block;text-align:center;margin-top:8px;text-decoration:none" href="${url}" target="simtec3cx">Open 3CX with this number</a>
+           <div class="muted" style="margin-top:4px">3CX must be signed in on this computer. If it asks you to sign in, sign in and press the button again.</div>`;
+  }
+  drawOutcomes(how);
+}
+async function copyDial(btn, dial){
+  try { await navigator.clipboard.writeText(dial); btn.textContent = "✓ Copied — paste it into 3CX"; }
+  catch(e) { btn.textContent = "Copy failed — type " + dial + " into 3CX"; }
+}
+async function theyRang(){
+  const r = (DATA.rows||[]).find(x => x.order_id === SEL); if (!r) return;
+  const { data, error } = await sb.rpc("arrears_log_inbound", { p_order: r.order_id });
+  if (error) { $("claimMsg").innerHTML = `<div class="note red">Couldn't start the record: ${esc(error.message)}</div>`; return; }
+  CALL = { id: data, order: r.order_id, saved: false, inbound: true };
+  drawOutcomes(`${esc(first(r.name))} rang us. Say the call is recorded, then save how it went.`);
+}
+
+/* ---------- outcomes ------------------------------------------------------- */
+function drawOutcomes(how){
+  const r = (DATA.rows||[]).find(x => x.order_id === CALL.order);
+  const suggest = Math.max(10, Math.min(Number(r.behind_by||0) || Number(r.instalment||0), Number(r.owed||0))).toFixed(2);
+  $("callArea").innerHTML = `
+    <div class="note blue">${how}</div>
+    <div style="font-weight:700;margin-top:10px">How did it go?</div>
+    <div class="out">
+      <button class="btn pri" onclick="showForm('card')">💳 Take card payment now</button>
+      <button class="btn pri" onclick="showForm('promise')">📅 Will pay by a date</button>
+      <button class="btn pri" onclick="showForm('bank')">🏦 New bank details</button>
+      <button class="btn" onclick="showForm('callback')">🔁 Asked for a call back</button>
+      ${CALL.inbound ? "" : `<button class="btn" onclick="save('no_answer')">No answer — try later</button>
+      <button class="btn" onclick="save('left_message')">Left a message</button>`}
+      <button class="btn" onclick="showForm('wants_cancel')">Wants to cancel</button>
+      <button class="btn" onclick="showForm('hardship')">Hardship or dispute</button>
+      <button class="btn" onclick="showForm('spoke')">Spoke — something else</button>
+      <button class="btn" onclick="save('wrong_number')">Wrong number</button>
+    </div>
+    <div id="form" style="margin-top:10px"></div>
+    <div id="saveErr"></div>`;
+  CALL.suggest = suggest;
+}
+
+function showForm(kind){
+  const f = $("form"); $("saveErr").innerHTML = "";
+  const note = (ph, req) => `<label class="f">Note${req?" (needed)":""}</label><textarea id="fNote" rows="2" placeholder="${ph}"></textarea>`;
+  const nzNowLocal = () => { const d = new Date(Date.now() + 2*3600e3); const p = n => String(n).padStart(2,"0");
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  if (kind === "card") {
+    f.innerHTML = `<div class="note green"><b>Take the payment now.</b> Type the amount, open Stripe's card page, and key in the card as they read it out. The card number goes straight to Stripe — never write it down.</div>
+      <label class="f">Amount (NZD) — at least $10, no more than what they owe</label><input id="fAmt" type="number" min="10" step="0.01" value="${CALL.suggest}">
+      <button class="btn navy" style="width:100%;margin-top:8px" id="cardGo" onclick="openCard()">Open Stripe card page</button>
+      <div id="cardStep"></div>`;
+  } else if (kind === "promise") {
+    f.innerHTML = `<label class="f">They will pay by</label><input id="fDate" type="date">
+      <label class="f">Amount (optional)</label><input id="fAmt" type="number" min="0" step="0.01" value="${CALL.suggest}">
+      ${note("e.g. pays on Friday when wages come in")}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('promise_to_pay')">Save</button>`;
+  } else if (kind === "bank") {
+    f.innerHTML = `<div class="note amber"><b>While they're still on the phone:</b> put the new bank details straight into EziOnline yourself
+      (<a href="https://www.ezidebitonline.co.nz" target="_blank" rel="noopener">open EziOnline ↗</a>). Then tell Nigel or the office so the payment schedule on the customer page is updated.
+      <br><b>Don't type the bank account number here.</b></div>
+      ${note("e.g. new account with Kiwibank, debits restart Thursday")}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('new_bank_details')">Saved in EziOnline — record it</button>`;
+  } else if (kind === "callback") {
+    f.innerHTML = `<label class="f">When do they want the call?</label><input id="fWhen" type="datetime-local" value="${nzNowLocal()}">
+      ${note("e.g. after work, partner pays the bills")}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('callback')">Save</button>`;
+  } else {
+    const ph = kind==="wants_cancel" ? "What did they say? Why do they want to cancel?" : kind==="hardship" ? "What's happening for them?" : "What was said or agreed?";
+    f.innerHTML = `${note(ph, true)}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('${kind}')">Save</button>
+      ${kind==="wants_cancel"||kind==="hardship" ? '<div class="muted" style="margin-top:4px">This puts a flag on the customer until someone clears it.</div>' : ""}`;
+  }
+  f.scrollIntoView({behavior:"smooth", block:"nearest"});
+}
+
+async function openCard(){
+  const amt = Number($("fAmt").value);
+  if (!(amt >= 10)) { $("cardStep").innerHTML = `<div class="err" style="margin-top:6px">Enter $10 or more.</div>`; return; }
+  const w = window.open("", "_blank");               // open during the click so it isn't blocked
+  const b = $("cardGo"); b.disabled = true; b.textContent = "Opening…";
+  try {
+    const { data, error } = await sb.functions.invoke("Stripe-staff-session", { body: { order_id: CALL.order, amount: amt } });
+    let msg = (data && data.error) || null;
+    if (error && !msg) { try { const j = await error.context.json(); msg = j.error; } catch(e) { msg = error.message; } }
+    if (msg || !data || !data.url) throw new Error(msg || "No card page came back");
+    if (w && !w.closed) w.location.href = data.url; else window.open(data.url, "_blank");
+    CALL.cardAmt = data.amount || amt;
+    $("cardStep").innerHTML = `<div class="note green" style="margin-top:8px">Stripe's page is open for <b>${money(CALL.cardAmt)}</b>. Key in the card there.
+      When Stripe says it's paid, press the button below. The payment lands on the customer automatically within a minute or two.</div>
+      <button class="btn big" onclick="save('paid_now')">✓ Stripe says it's paid — record it</button>
+      <button class="btn" style="width:100%;margin-top:6px" onclick="showForm('spoke')">The card was declined</button>`;
+  } catch (e) {
+    if (w && !w.closed) w.close();
+    $("cardStep").innerHTML = `<div class="note red" style="margin-top:8px">Couldn't open the card page: ${esc(e.message||e)}</div>`;
+  } finally { b.disabled = false; b.textContent = "Open Stripe card page"; }
+}
+
+async function save(outcome){
+  if (!CALL || !CALL.id) return;
+  const v = id => ($(id) ? $(id).value.trim() : "");
+  let note = v("fNote"), pdate = null, pamt = null, cbat = null;
+  if (outcome === "promise_to_pay") {
+    pdate = v("fDate"); pamt = v("fAmt") ? Number(v("fAmt")) : null;
+    if (!pdate) return showErr("Put in the date they'll pay by.");
+  }
+  if (outcome === "callback") {
+    const w = v("fWhen"); if (!w) return showErr("Put in when to call them back.");
+    cbat = new Date(w).toISOString();             // the computer's clock is NZ time
+  }
+  if (["wants_cancel","hardship","spoke"].includes(outcome) && !note) return showErr("Add a note so the next person knows what was said.");
+  if (outcome === "paid_now") note = ("Card payment " + money(CALL.cardAmt) + " taken on the call. " + note).trim();
+  if (/\b\d{2}[- ]?\d{4}[- ]?\d{7}[- ]?\d{2,3}\b|\b(?:\d[ -]?){13,19}\b/.test(note)) return showErr("That looks like a bank account or card number — please take it out of the note.");
+  const { error } = await sb.rpc("chase_call_outcome", { p_call: CALL.id, p_outcome: outcome, p_note: note,
+    p_promise_date: pdate, p_promise_amount: pamt, p_callback_at: cbat });
+  if (error) return showErr("Couldn't save: " + error.message);
+  CALL.saved = true;
+  const done = OUT_LABEL[outcome] || "Saved";
+  FLASH = { order: CALL.order, html: `✓ Saved: <b>${esc(done)}</b>.${outcome==="no_answer"||outcome==="left_message"?" Try them again later today.":""}` };
+  CALL = null;
+  await load();
+}
+function showErr(m){ $("saveErr").innerHTML = `<div class="note red" style="margin-top:8px">${esc(m)}</div>`; }
+
+/* ---------- pause / clear flag --------------------------------------------- */
+async function pauseAsk(){
+  const d = prompt("Pause calls to this customer until which date? (DD/MM/YYYY)\nUse for an agreed hardship arrangement.");
+  if (!d) return;
+  const m = d.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) { alert("Please type the date like 24/12/2026."); return; }
+  const iso = `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
+  const why = prompt("Why? (goes in the customer's history)") || "";
+  const { error } = await sb.rpc("arrears_set_case", { p_order: SEL, p_paused_until: iso, p_clear_flag: false, p_note: why });
+  if (error) { alert("Couldn't pause: " + error.message); return; }
+  await load();
+}
+async function unpause(id){
+  const { error } = await sb.rpc("arrears_set_case", { p_order: id, p_paused_until: null, p_clear_flag: false, p_note: "Pause removed" });
+  if (error) { alert("Couldn't un-pause: " + error.message); return; }
+  await load();
+}
+async function clearFlag(id){
+  const how = prompt("How was it dealt with? (goes in the customer's history)");
+  if (how === null) return;
+  const r = (DATA.rows||[]).find(x => x.order_id === id);
+  const { error } = await sb.rpc("arrears_set_case", { p_order: id, p_paused_until: r && r.paused_until ? r.paused_until : null, p_clear_flag: true, p_note: how });
+  if (error) { alert("Couldn't clear it: " + error.message); return; }
+  await load();
+}
+
+/* ---------- start ---------------------------------------------------------- */
+(function waitUser(n){
+  const u = window.SIMTEC_USER;
+  if (u) { $("who").textContent = u.full_name || u.email || ""; load(); setInterval(() => { if (!document.hidden && !(CALL && !CALL.saved)) load(); }, 60000); }
+  else if (n < 200) setTimeout(() => waitUser(n+1), 50);
+  else { $("who").textContent = ""; load(); }
+})(0);
+</script>
+</body>
+</html>
