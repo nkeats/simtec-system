@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-12-10-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-12-01";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="auth.js?v=4" data-roles="admin,manager,office"></script>
 <script src="live.js?v=6" defer></script>
@@ -95,6 +95,7 @@ function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMont
   </div>
   <div class="wrap">
     <div class="tabs" id="tabs"></div>
+    <div id="paperOrders"></div>
     <div id="missedCalls"></div>
     <div id="unfinishedOrders"></div>
     <div id="list"><div class="state">Loading orders…</div></div>
@@ -180,7 +181,7 @@ function finishingFlag(o){
 const PAYLBL={weekly_dd:'Weekly direct debit',fortnightly_dd:'Fortnightly direct debit',deposit_50:'50% deposit',pay_in_full:'Paid in full',cash:'Cash'};
 let TAB='pending';
 let APPS={};
-let ORDERS=[], CONF={};
+let ORDERS=[], CONF={}, PAPER_AT={};
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
 function money(n){return n==null?'—':'$'+Number(n).toLocaleString('en-NZ',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -320,6 +321,63 @@ async function markCalled(id){
   loadMissedCalls(); loadUnfinished();
 }
 
+
+/* ---------------- 12 Dec 2026: paper orders waiting to be entered ----------------
+   [stated] Nigel: "the confirmation call page to flag even with Paper orders, and the
+   details to be populated and saved in GHL so the call can be made straight away and
+   recorded". Every QR upload shows here the moment it arrives (the sync runs every
+   minute). The upload itself made the customer's GHL contact with their own mobile, so
+   the call can be made from GHL at once (computer or LeadConnector app) and is recorded.
+   "Enter the order" opens Add Customer with the photos beside it and the details filled
+   in; saving it puts the order in "To confirm" below and takes it off this list. */
+const GHL_NZ_LOC = "s78O4hTnREBpEQAmR2aI";
+async function loadPaperOrders(){
+  const box = document.getElementById('paperOrders');
+  if(!box) return;
+  const { data, error } = await sb.from('v_paper_orders_to_enter').select('*').order('submitted_at',{ascending:true}).limit(50);
+  if(error){ reportClientError('load the paper orders waiting to be entered', error);
+    box.innerHTML='<div class="flag"><span class="ic">⚠</span><div><b>Could not load the paper orders waiting to be entered.</b>'+esc(error.message||String(error))+' — check GHL for new QR uploads.</div></div>'; return; }
+  const rows = data || [];
+  if(!rows.length){ box.innerHTML=''; return; }
+  const age = m => m < 120 ? Math.round(m)+' min' : (m < 2880 ? Math.round(m/60)+' hours' : Math.round(m/1440)+' days');
+  const when = ts => new Date(ts).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',hour:'numeric',minute:'2-digit'});
+  const row = u => {
+    const nm = [u.first_name,u.last_name].filter(Boolean).join(' ') || (u.name||'').trim() || 'No name given';
+    const ph = (u.photos||[]).length;
+    const staff = u.staff_email_of;
+    const call = (!staff && u.contact_id)
+      ? `<a class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800;text-decoration:none" target="simtecghl" rel="noopener" href="https://app.gohighlevel.com/v2/location/${GHL_NZ_LOC}/contacts/detail/${encodeURIComponent(u.contact_id)}">\u{1F4DE} Call in GHL — recorded</a>`
+      : '';
+    return `<div style="border-top:1px solid #eef1f5;padding:11px 2px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+      <div style="flex:1;min-width:230px">
+        <div style="font-weight:800;color:#111f3d">${esc(nm)}</div>
+        <div style="font-size:12.5px;color:#64728a">${u.consultant_name?'sold by <b>'+esc(u.consultant_name)+'</b>':'<b style="color:#8a6d1a">consultant not given</b>'}
+          · uploaded ${esc(when(u.submitted_at))} (${age(u.minutes_ago)} ago) · ${ph} photo${ph==1?'':'s'}</div>
+        <div style="font-size:13px;margin-top:3px">${u.phone?'<b>'+esc(u.phone)+'</b>':'<span style="color:#64728a">no mobile on the upload</span>'}${u.email && !staff?' · '+esc(u.email):''}</div>
+        ${staff?`<div style="margin-top:6px;font-size:12.5px;color:#a02020;background:#fdecec;border:1px solid #f2bdbd;border-radius:8px;padding:7px 9px"><b>Uploaded with ${esc(staff)}'s own email, not the customer's.</b> The customer was NOT sent their form and terms, and the GHL contact is ${esc(staff)}'s. Ask ${esc(staff)} to upload it again with the customer's details, then mark this one 'Not a sale' (reason: re-uploaded).</div>`:''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <a class="btn2" style="text-decoration:none;font-weight:800" href="add-customer.html?paper=${encodeURIComponent(u.submission_id)}">Enter the order →</a>
+        ${call}
+        <button type="button" class="btn2" onclick="paperDismiss('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">Not a sale</button>
+      </div>
+    </div>`;
+  };
+  box.innerHTML = `<div style="background:#fff;border:1px solid #c9d6ee;border-left:5px solid #123c8a;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+        <div style="font-size:16px;font-weight:800;color:#123c8a">\u{1F4C4} ${rows.length} paper order${rows.length==1?'':'s'} to enter and call</div>
+        <div style="font-size:12.5px;color:#64728a">Uploaded through the QR form. Ring the customer from GHL straight away if you like (it is recorded), and enter the order — the photos show beside it. Once entered it moves to the list below for the checklist and Accept.</div>
+      </div>${rows.map(row).join('')}</div>`;
+}
+window.paperDismiss = async function(sid){
+  const why = prompt('Why is this upload not a sale? (e.g. "uploaded twice", "re-uploaded with the customer\'s details", "customer cancelled at the door")');
+  if(why===null) return;
+  if(!why.trim()){ alert('Say why, so the office can see it later.'); return; }
+  const { data, error } = await sb.rpc('paper_upload_dismiss', { p_submission:sid, p_reason:why.trim() });
+  if(error || data!==true){ reportClientError('mark a paper upload as not a sale', error||'not changed', sid); alert('Could not mark it: '+((error&&error.message)||'it may already have been entered or marked')); }
+  loadPaperOrders();
+};
+
 async function loadAll(){
   await loadClaims();
   if(!ORDERS.length) document.getElementById('list').innerHTML='<div class="state">Loading orders…</div>';   /* 26 Oct: never blank the list on a refresh */
@@ -347,6 +405,11 @@ async function loadAll(){
     for(let i=0;i<ids.length;i+=200){
       const {data:cs}=await sb.from('sim_order_confirmations').select('*').in('order_id',ids.slice(i,i+200));
       (cs||[]).forEach(c=>CONF[c.order_id]=c);
+    }
+    PAPER_AT={};
+    for(let i=0;i<ids.length;i+=200){
+      const {data:pu}=await sb.from('paper_order_uploads').select('order_id,submitted_at').in('order_id',ids.slice(i,i+200));
+      (pu||[]).forEach(u=>{ if(!PAPER_AT[u.order_id] || u.submitted_at<PAPER_AT[u.order_id]) PAPER_AT[u.order_id]=u.submitted_at; });
     }
     render();
   }catch(err){
@@ -703,7 +766,10 @@ window.openGhl = async function(id){
 async function checkGhlCall(id){
   const o=ORDERS.find(x=>x.id===id)||{};
   try{
-    const out=await ghlFn({ mode:'calls', orderId:id, since:o.created_at||null });
+    /* 12 Dec: a paper order is keyed in after the sale, and the recorded call may be made
+       straight from the QR upload - so look for calls from the upload time, not from keying. */
+    const since = PAPER_AT[id] && (!o.created_at || PAPER_AT[id] < o.created_at) ? PAPER_AT[id] : (o.created_at||null);
+    const out=await ghlFn({ mode:'calls', orderId:id, since });
     const c=(out.calls||[])[0];
     if(c) return { call_check:'found', ghl_contact_id:out.contactId, ghl_call_id:c.id, ghl_call_at:c.at||null,
                    ghl_call_seconds:(c.duration!=null?Math.round(Number(c.duration)):null), call_checked_at:nowISO() };
@@ -882,15 +948,16 @@ let TITLE_TIMER=null;
 
 
 // live.js?v=6 calls this on any relevant row change; we also listen for INSERTs
-window.SIMTEC_RELOAD = function(){ loadAll(); loadMissedCalls(); loadUnfinished(); };
-setInterval(async function(){ await loadClaims(); refreshClaimBars(); }, 20000);   /* 26 Oct: claim bars only — nothing else moves */
+window.SIMTEC_RELOAD = function(){ loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders(); };
+setInterval(async function(){ await loadClaims(); refreshClaimBars(); }, 20000);
+setInterval(function(){ if(!document.hidden) loadPaperOrders(); }, 60000);   /* 12 Dec: a new QR upload shows within a minute */   /* 26 Oct: claim bars only — nothing else moves */
 
 /* the new-order banner + chime now live in live.js?v=6, so every screen gets them */
 
 // Wait for auth.js to establish the session/client, then load.
 (function boot(){
   let n=0; const t=setInterval(()=>{ n++;
-    if(window.SIMTEC_USER || n>80){ clearInterval(t); loadAll(); loadMissedCalls(); loadUnfinished();
+    if(window.SIMTEC_USER || n>80){ clearInterval(t); loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders();
       wakeSound(); soundBar();
       document.addEventListener('click', function once(){ wakeSound(); soundBar(); }, { once:true }); }
   },50);
