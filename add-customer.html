@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simtec — Add Customer / Sale</title>
-<!-- SIMTEC_BUILD: add-customer 2026-12-12-01 (+ paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order) -->
+<!-- SIMTEC_BUILD: add-customer 2026-12-12-02 (+ paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
 <style>
@@ -69,6 +69,8 @@
   .pvStage.drag{cursor:grabbing}
   .pvStage canvas{display:block;margin:0 auto}
   .pvNote{color:#fff;padding:18px;font-size:14px}
+  .ai{background:#fff8dc !important;border-color:#e0b84a !important}
+  .pvAi{padding:9px 12px;border-bottom:1px solid var(--line);background:#fff8dc;font-size:12.5px;color:#6b5414;display:none}
   @media(max-width:1100px){ body.paperMode .wrap{grid-template-columns:1fr} body.paperMode #paperView{position:relative;height:70vh} }
 </style>
 </head>
@@ -82,6 +84,7 @@
 <div class="wrap">
   <aside id="paperView">
     <div class="pvHead"><b>Paper order form</b><div class="m" id="pvMeta"></div></div>
+    <div class="pvAi" id="pvAi"></div>
     <div class="pvBar" id="pvPages"></div>
     <div class="pvBar">
       <button type="button" onclick="pvZoom(-1)" title="Zoom out">−</button>
@@ -873,7 +876,7 @@ async function loadPaper(){
   const photos = Array.isArray(data.photos) ? data.photos : [];
   $("pvMeta").textContent = "Uploaded " + nzWhen(data.submitted_at) + (data.consultant_name ? " by " + data.consultant_name : " (consultant not given)")
     + " · " + photos.length + " photo" + (photos.length===1?"":"s") + ". Check every field against the form before saving.";
-  $("pvPages").innerHTML = photos.map((p,i)=>`<button type="button" data-i="${i}" onclick="pvShow(${i})">${i===0?"Front":(i===1?"Back":"Photo "+(i+1))}</button>`).join("")
+  $("pvPages").innerHTML = photos.map((p,i)=>`<button type="button" data-i="${i}" onclick="pvShow(${i})">Photo ${i+1}</button>`).join("")
     || '<span style="font-size:13px;color:#a02020">No photos came with this upload — open it in GHL.</span>';
   // a consultant's own email on the upload: never put it on the customer
   let staff = null;
@@ -885,7 +888,58 @@ async function loadPaper(){
     $("paperWarn").style.display = "block";
   }
   prefillPaper();
+  if(!data.extracted){ const b=$("pvAi"); b.textContent = "The photo has not been read yet, so only the details the consultant typed on the QR form are filled in. Enter the rest from the photo."; b.style.display="block"; }
   if(photos.length) pvShow(0);
+}
+/* What the photo reader found (paper-order-read, Anthropic API). Every box it filled is
+   YELLOW until someone types in it, and nothing it read is saved until Save is pressed.
+   Ezidebit bank details are never read (Nigel, 12 Dec: Ezidebit stays manual). */
+function prefillFromRead(){
+  const ex = PAPER && PAPER.extracted; if(!ex) return;
+  const mark = el => { if(!el) return; el.classList.add("ai"); el.addEventListener("input", ()=>el.classList.remove("ai"), {once:true}); };
+  const setIf = (id, v) => { const el=$(id); if(!el || v==null || String(v).trim()==="" || el.value) return; el.value=String(v).trim(); mark(el); };
+  setIf("address", ex.address); setIf("city", ex.suburb || ex.city); setIf("postcode", ex.postcode);
+  setIf("first", ex.first_name); setIf("last", ex.last_name); setIf("mobile", ex.mobile);
+  // products
+  const qty = {};
+  (ex.items||[]).forEach(it=>{
+    const q = parseInt(it.qty,10)||0; if(q<=0) return;
+    if(it.range==="Pillow"){ qty.pillow=(qty.pillow||0)+q; return; }
+    if(it.range==="Delivery fee"){ qty.delivery=(qty.delivery||0)+q; return; }
+    const cell = document.querySelector(`#prodTable input[data-range="${it.range}"][data-size="${it.size||""}"]`);
+    if(cell){ cell.value = (parseInt(cell.value,10)||0) + q; mark(cell); }
+  });
+  if(qty.pillow){ setIf("pillow", qty.pillow); }
+  if(qty.delivery){ setIf("delivery", qty.delivery); }
+  // payment
+  const pm = ex.payment_option==="ezidebit" ? ({weekly:"weekly_dd",fortnightly:"fortnightly_dd"}[ex.ezidebit_frequency]||"")
+           : ex.payment_option==="deposit_50" ? "deposit_50" : ex.payment_option==="paid_in_full" ? "pay_in_full" : "";
+  if(pm && !$("payMethod").value){ $("payMethod").value=pm; mark($("payMethod")); $("payMethod").dispatchEvent(new Event("change")); }
+  if(["weekly","fortnightly","monthly"].includes(ex.ezidebit_frequency) && !$("payFreq").value){ $("payFreq").value=ex.ezidebit_frequency; mark($("payFreq")); }
+  setIf("payAmount", ex.ezidebit_amount); setIf("eziTotal", ex.ezidebit_total);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(ex.ezidebit_start||"")) setIf("firstPay", ex.ezidebit_start);
+  // second applicant
+  if(ex.second_first_name || ex.second_last_name){
+    if(!$("a2Tick").checked){ $("a2Tick").checked=true; toggleA2(); }
+    setIf("a2first", ex.second_first_name); setIf("a2last", ex.second_last_name);
+    setIf("a2mobile", ex.second_mobile); setIf("a2email", ex.second_email);
+  }
+  if(typeof recalcTotal==="function") recalcTotal();
+  if(typeof schedulePreview==="function") schedulePreview();
+  $("mobile").dispatchEvent(new Event("input"));   // the existing-customer check, for a number read from the photo
+  // what to check
+  const bits = [];
+  const sys = Number($("contract").value)||0, wr = Number(ex.total_written)||0;
+  if(wr>0 && sys>0 && Math.abs(sys-wr)>1) bits.push("<b>The form says $"+wr.toFixed(2)+" but the products at our prices come to $"+sys.toFixed(2)+"</b> — check the products, or enter the difference as a discount with the reason.");
+  if(ex.consultant_written && PAPER.consultant_name && normName(ex.consultant_written).indexOf(normName(PAPER.consultant_name).slice(0,4))!==0)
+    bits.push("The form names the consultant as “"+esc(ex.consultant_written)+"”.");
+  if(ex.sale_date && ex.sale_date!==$("orderDate").value) bits.push("The Date of Visit on the form reads "+esc(ex.sale_date.split("-").reverse().join("/"))+".");
+  (ex.items||[]).filter(i=>i.range==="Other").forEach(i=>bits.push("Not a product it knows: “"+esc(i.as_written)+"” — enter it by hand."));
+  if((ex.unclear||[]).length) bits.push("Couldn't read: "+ex.unclear.map(esc).join("; ")+".");
+  if(ex.notes) bits.push(esc(ex.notes));
+  const box = $("pvAi");
+  box.innerHTML = "<b>Read from the photo — the yellow boxes were filled in for you. Check every one against the form.</b>" + (bits.length ? "<br>"+bits.join("<br>") : "");
+  box.style.display = "block";
 }
 function prefillPaper(){
   const d = PAPER; if(!d) return;
@@ -896,13 +950,14 @@ function prefillPaper(){
   put("first", first || ex.first_name); put("last", last || ex.last_name);
   put("mobile", d.phone || ex.mobile);
   if(!d.staffEmailOf) put("email", d.email || ex.email); else put("email", ex.email);
-  put("address", ex.address); put("city", ex.suburb || ex.city); put("postcode", ex.postcode);
   put("consultant", d.consultant_name || ex.consultant);
   $("orderDate").value = nzDateOf(d.submitted_at);          // the day of the sale, never the day it is keyed in
   $("mobile").dispatchEvent(new Event("input"));            // runs the number check and the existing-customer check
+  prefillFromRead();
 }
 function exitPaperMode(){
   PAPER = null; document.body.classList.remove("paperMode");
+  $("pvAi").style.display = "none"; document.querySelectorAll(".ai").forEach(el=>el.classList.remove("ai"));
   $("paperWarn").style.display = "none";
   try{ history.replaceState(null, "", "add-customer.html"); }catch(_){}
 }
