@@ -46,7 +46,7 @@
   .content{padding:26px 30px 50px;max-width:1200px}
 
   /* Status strip */
-  .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:34px}
+  .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:30px}
   @media(max-width:1000px){.strip{grid-template-columns:repeat(2,1fr)}}
   .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:17px 18px;box-shadow:0 2px 8px rgba(17,31,61,.05);position:relative;overflow:hidden;text-decoration:none;color:inherit;display:block;transition:transform .12s,box-shadow .12s,border-color .12s}
   .stat:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(17,31,61,.11);border-color:#cdb98f}
@@ -60,39 +60,39 @@
   .stat:hover .go{opacity:1;transform:translateX(2px)}
 
   .sec{margin-bottom:32px}
-  .sec-h{font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--sub);font-weight:700;margin:0 0 15px;display:flex;align-items:center;gap:10px}
+  .sec-h{font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--sub);font-weight:700;margin:0 0 12px;display:flex;align-items:center;gap:10px}
   .sec-h::before{content:"";width:18px;height:2px;background:var(--gold);border-radius:2px}
 
-  .grp{margin-bottom:26px}
-  .grp .gl{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--sub);margin:0 0 12px;font-weight:700}
-  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:15px}
-  a.card{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:17px 18px;text-decoration:none;color:inherit;transition:transform .13s,box-shadow .13s,border-color .13s;box-shadow:0 1px 2px rgba(17,31,61,.03)}
-  a.card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(17,31,61,.13);border-color:#cdb98f}
-  .ic{flex:none;width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#eef1f7,#e3e8f1);display:flex;align-items:center;justify-content:center;color:var(--navy);transition:background .13s,color .13s}
-  a.card:hover .ic{background:linear-gradient(135deg,var(--navy),var(--navy2));color:var(--gold2)}
-  .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-  .ct{min-width:0}
-  a.card .t{font-weight:700;font-size:14.5px;color:var(--navy)}
-  a.card .d{font-size:12px;color:var(--sub);margin-top:4px;line-height:1.45}
+  /* Today's work — one tile per job, the number is what is waiting */
+  .todo{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:22px}
+  @media(max-width:1100px){.todo{grid-template-columns:repeat(3,1fr)}}
+  @media(max-width:700px){.todo{grid-template-columns:repeat(2,1fr)}}
+  .task{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:15px 16px;text-decoration:none;color:inherit;display:block;
+        box-shadow:0 2px 8px rgba(17,31,61,.05);border-top:4px solid var(--navy);transition:transform .12s,box-shadow .12s}
+  .task:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(17,31,61,.11)}
+  .task .n{font-size:28px;font-weight:800;line-height:1;color:var(--navy);font-variant-numeric:tabular-nums}
+  .task .l{font-size:12.5px;font-weight:700;color:var(--ink);margin-top:7px}
+  .task .s{font-size:11.5px;color:var(--sub);margin-top:3px;min-height:15px;line-height:1.35}
+  .task.hot{border-top-color:var(--red)} .task.hot .n{color:var(--red)}
+  .task.clear{border-top-color:#b9dcc4;box-shadow:none;background:#fbfdfc} .task.clear .n{color:var(--green)}
+  .task.err .n{color:var(--amber)}
+  .sec-h .cnt{background:var(--redbg);color:var(--red);border-radius:20px;padding:1px 9px;font-size:11px;letter-spacing:0}
 
-  /* Arrears watch (delivered & behind) — two columns */
-  .alert{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(17,31,61,.04)}
-  .alert-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  @media(max-width:1000px){.alert-grid{grid-template-columns:1fr}}
-  .alert-top{display:flex;align-items:center;gap:13px;padding:16px 20px;border-bottom:1px solid var(--line)}
-  .alert-badge{min-width:44px;height:44px;padding:0 12px;border-radius:11px;background:var(--redbg);color:var(--red);font-weight:800;font-size:20px;display:flex;align-items:center;justify-content:center}
-  .alert-badge.clear{background:var(--greenbg);color:var(--green)}
-  .alert-tt{font-weight:700;font-size:15px;color:var(--ink)}
-  .alert-sub{font-size:12.5px;color:var(--sub);margin-top:1px}
-  table{width:100%;border-collapse:collapse;font-size:14px}
-  th,td{padding:11px 20px;text-align:left;border-bottom:1px solid var(--line)}
-  th{background:#fbfcfe;color:var(--sub);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:700}
-  tbody tr:last-child td{border-bottom:none}
-  tr.row{cursor:pointer;transition:background .08s} tr.row:hover{background:#fbf7f4}
-  td.num{text-align:right;font-variant-numeric:tabular-nums;color:var(--red);font-weight:700}
-  .none{padding:20px;color:var(--green);font-size:14px}
-  .load{padding:20px;color:var(--sub);font-size:14px}
-
+  /* To sort out — one line per warning, opened on click */
+  .fix{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:32px;box-shadow:0 1px 3px rgba(17,31,61,.04)}
+  .fix details{border-bottom:1px solid var(--line)}
+  .fix details:last-child{border-bottom:none}
+  .fix summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:14px}
+  .fix summary::-webkit-details-marker{display:none}
+  .fix summary:hover{background:#fafbfd}
+  .fix summary .tag{flex:none;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:6px;padding:3px 7px;min-width:120px;text-align:center}
+  .fix summary .hl{font-weight:700;color:var(--ink);flex:1;min-width:0}
+  .fix summary .chev{color:#a7b1c2;transition:transform .12s}
+  .fix details[open] summary .chev{transform:rotate(90deg)}
+  .fix .body{padding:0 16px 14px 160px;font-size:13.5px;color:#3b4658;line-height:1.45}
+  @media(max-width:700px){.fix .body{padding-left:16px}}
+  .t-critical{background:#fdecea;color:#9b2117} .t-act{background:#fff3dc;color:#8a5a12}
+  .t-check{background:#eaf1fc;color:#1c3c69} .t-backlog{background:#f0f2f5;color:#535c69} .t-reward{background:#f3ecfb;color:#5b2a86}
   iframe{width:100%;border:none;height:230px;display:block;background:#fff;border-radius:14px}
   .frame-wrap{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(17,31,61,.04)}
 
@@ -146,7 +146,6 @@
       <div class="nav-grp"><div class="nav-gl">Payments &amp; Risk</div>
         <a href="payments-risk.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span>Payments &amp; risk</a>
         <a href="email-inbox.html"><span class="ni"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span>Customer emails <b id="nMail" style="color:#c0332e"></b></a>
-        <a href="prize-draw.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M5 17h14M6 17l1.5-5h9L18 17M7.5 12l1.5-4h6l1.5 4"/><circle cx="8" cy="17" r="1.5"/><circle cx="16" cy="17" r="1.5"/></svg></span>Car draw leaderboard</a>
         <a href="arrears-desk.html" style="font-weight:700"><span class="ni"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></span>Arrears desk (calls)</a>
         <a href="arrears.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>Arrears overview</a>
         <a href="offline-payers.html"><span class="ni"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg></span>Paying outside Ezidebit</a>
@@ -183,6 +182,7 @@
 
       <div class="nav-grp"><div class="nav-gl">Commissions</div>
         <a href="commissions.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>Commissions</a>
+        <a href="prize-draw.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M5 17h14M6 17l1.5-5h9L18 17M7.5 12l1.5-4h6l1.5 4"/><circle cx="8" cy="17" r="1.5"/><circle cx="16" cy="17" r="1.5"/></svg></span>Car draw leaderboard</a>
         <a href="reports.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg></span>Reports</a>
         <a href="training.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>Training</a>
         <a href="weekly-report.html"><span class="ni"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 9h8"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span>Weekly report</a>
@@ -214,58 +214,32 @@
     <div class="content">
 
       <!-- ==================================================================
-           NEEDS ATTENTION — the System telling the office what is wrong.
-           Every row names WHAT TO DO. A banner that only counts problems
-           teaches people to scroll past it, which is worse than none.
-           Filled by home_alerts(); hidden entirely when there is nothing.
+           12 Dec 2026 TIDY-UP — [stated] Nigel: "now we have a better and cleaner
+           arrears section, can we tidy up the home page ... It is starting to look
+           crowded and messy."
+           The page now answers three questions, in this order:
+             1. TODAY'S WORK — what people have to do (one tile each, with a count)
+             2. HOW THE BUSINESS IS DOING — the four live figures
+             3. TO SORT OUT — the System's own warnings, one line each, opened on click
+           Removed: the two arrears tables (the Arrears desk does that job now) and
+           the "Quick access" tiles (every one of them is in the menu on the left).
       =================================================================== -->
-      <div id="alertBox" style="display:none"></div>
 
-      <!-- ==================================================================
-           REWARDS TO FULFIL — the customer has chosen something and is now
-           WAITING ON A PERSON. Gift cards, referrer prizes and donations all
-           landed in the database with nothing pulling them into anyone's day,
-           so a customer could have redeemed and heard nothing back. Hidden
-           entirely when there is nothing owed. Filled by loadFulfil().
-      =================================================================== -->
-      <div id="fulfilBox" style="display:none"></div>
-
-
-      <!-- NEW-ORDER SOUND: browsers will not play a chime until someone has
-           clicked the page, so this is the one-off switch. It lives here on the
-           home screen because that is what stays open in the office. -->
-      <div id="missedBar" style="display:none;align-items:center;gap:12px;background:#fdecec;border:1px solid #e0b4b0;
-           border-radius:11px;padding:11px 15px;margin-bottom:12px;font-size:14px;color:#b4342e">
-        <span id="missedMsg" style="flex:1"></span>
-        <a href="confirmation.html" style="background:#b4342e;color:#fff;border-radius:8px;padding:8px 15px;
-           font-size:13.5px;font-weight:700;text-decoration:none">Open the list</a>
+      <div class="sec-h">Today's work</div>
+      <div class="todo">
+        <a class="task" id="tDesk" href="arrears-desk.html"><div class="n">–</div><div class="l">Arrears calls</div><div class="s">loading…</div></a>
+        <a class="task" id="tConf" href="confirmation.html"><div class="n">–</div><div class="l">Confirmation calls</div><div class="s">loading…</div></a>
+        <a class="task" id="tMissed" href="confirmation.html"><div class="n">–</div><div class="l">Missed calls</div><div class="s">loading…</div></a>
+        <a class="task" id="tRemind" href="#remindBox"><div class="n">–</div><div class="l">Reminders</div><div class="s">loading…</div></a>
+        <a class="task" id="tMail" href="email-inbox.html"><div class="n">–</div><div class="l">Customer emails</div><div class="s">loading…</div></a>
       </div>
 
       <!-- OFFICE REMINDERS (22 Oct 2026): what the office has to do for a customer, by date.
            Added on the customer page; due and overdue ones show here until someone ticks Done. -->
-      <div id="remindBox" style="display:none;background:#fff;border:1px solid #d9e1ec;border-radius:11px;
-           padding:12px 15px;margin-bottom:12px;font-size:14px"></div>
+      <div id="remindBox" style="display:none;background:#fff;border:1px solid var(--line);border-radius:12px;
+           padding:12px 16px;margin-bottom:22px;font-size:14px"></div>
 
-      <div id="soundBar" style="display:none;align-items:center;gap:12px;background:#fffbe9;border:1px solid #e8d9a0;
-           border-radius:11px;padding:11px 15px;margin-bottom:14px;font-size:14px;color:#4a3c12">
-        <span id="soundMsg" style="flex:1"></span>
-        <button id="soundBtn" onclick="toggleOrderSound()" style="background:#122347;color:#fff;border:none;
-          border-radius:8px;padding:8px 15px;font-size:13.5px;font-weight:700;cursor:pointer"></button>
-      </div>
-
-      <!-- ARREARS DESK (11 Dec 2026) — [stated] Nigel: "easy and obvious for the girls but
-           keeps it apart from the main system". The desk is its own page (arrears-desk.html);
-           this bar is the way in, with how many are waiting. Count comes from the same
-           arrears_desk_list() the desk uses — never worked out here. -->
-      <a id="deskBar" href="arrears-desk.html" style="display:flex;align-items:center;gap:14px;background:#122347;color:#fff;
-         border-radius:12px;padding:14px 18px;margin-bottom:14px;text-decoration:none">
-        <span style="font-size:26px">📞</span>
-        <span style="flex:1"><b style="font-size:16px">Arrears desk</b><br>
-          <span id="deskMsg" style="font-size:13px;opacity:.85">Loading…</span></span>
-        <span style="background:#16803c;border-radius:9px;padding:9px 16px;font-weight:700;font-size:14px">Open the arrears desk →</span>
-      </a>
-
-      <!-- LIVE STATUS STRIP -->
+      <div class="sec-h">The business today</div>
       <div class="strip">
         <a class="stat blue" href="delivery.html"><div class="n" id="sDeliv">–</div><div class="l">Deliveries today</div><div class="s" id="sDelivSub"></div><span class="go">→</span></a>
         <a class="stat green" href="delivery.html"><div class="n" id="sReady">–</div><div class="l">Ready to book</div><div class="s" id="sReadySub"></div><span class="go">→</span></a>
@@ -273,67 +247,23 @@
         <a class="stat" href="reports.html"><div class="n" id="sSales">–</div><div class="l">This week's sales</div><div class="s" id="sSalesSub"></div><span class="go">→</span></a>
       </div>
 
-      <!-- ATTENTION: delivered & behind -->
-      <div class="sec">
-        <div class="sec-h">Attention needed</div>
-        <div class="alert-grid">
-          <div class="alert">
-            <div class="alert-top">
-              <span class="alert-badge" id="urgentBadge">–</span>
-              <div><div class="alert-tt">Delivered &amp; behind — to chase</div>
-                <div class="alert-sub">Has the mattress, behind, not yet contacted</div></div>
-            </div>
-            <div id="urgentBody"><div class="load">Loading…</div></div>
-          </div>
-          <div class="alert">
-            <div class="alert-top">
-              <span class="alert-badge" id="brokeBadge" style="background:#7a2420;color:#ffd9d5">–</span>
-              <div><div class="alert-tt">Contacted &amp; still a problem</div>
-                <div class="alert-sub">We agreed a plan and a payment has since failed</div></div>
-            </div>
-            <div id="brokeBody"><div class="load">Loading…</div></div>
-          </div>
+      <!-- ==================================================================
+           TO SORT OUT — the System telling the office what is wrong (home_alerts_v2)
+           and rewards customers are waiting on. One line each; click to open the
+           detail, the customer links and Done. Anything CRITICAL opens by itself.
+           Hidden entirely when there is nothing.
+      =================================================================== -->
+      <div id="fixWrap" style="display:none">
+        <div class="sec-h">To sort out <span id="fixCount" class="cnt"></span></div>
+        <div class="fix">
+          <div id="alertBox"></div>
+          <div id="fulfilBox"></div>
         </div>
       </div>
 
       <!-- DAILY IMPORT -->
-      <div class="sec">
-        <div class="sec-h">Daily Ezidebit settlement</div>
-        <div class="frame-wrap"><iframe id="importFrame" src="daily-import.html?embed=1&v=3" title="Daily import"></iframe></div>
-      </div>
-
-      <!-- QUICK ACCESS -->
-      <div class="sec">
-        <div class="sec-h">Quick access</div>
-
-        <div class="grp"><div class="gl">Customers &amp; Sales</div><div class="cards">
-          <a class="card" href="add-customer.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></span><span class="ct"><div class="t">Add customer / sale</div><div class="d">Enter a new customer, sale and products.</div></span></a>
-          <a class="card" href="order-app.html"><span class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></span><span class="ct"><div class="t">New order (iPad)</div><div class="d">Guided iPad order: products, ID, signature, Ezidebit.</div></span></a>
-          <a class="card" href="confirmation.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span><span class="ct"><div class="t">Confirmation calls</div><div class="d">Confirm new orders with the customer; checklist &amp; accept.</div></span></a>
-          <a class="card" href="order-check.html"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M9 15l2 2 4-4"/></svg></span><span class="ct"><div class="t">Orders taken</div><div class="d">Every order taken on a chosen day, with its direct debit checked.</div></span></a>
-          <a class="card" href="client.html"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span><span class="ct"><div class="t">Customer lookup</div><div class="d">Search a customer and view their history.</div></span></a>
-          <a class="card" href="my-sales.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/></svg></span><span class="ct"><div class="t">Consultant sales</div><div class="d">A consultant's sales, weekly total and next award.</div></span></a>
-          <a class="card" href="referrals.html"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></span><span class="ct"><div class="t">Referrals</div><div class="d">Assign incoming referrals and see conversions.</div></span></a>
-          <a class="card" href="affiliations.html"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5"/><circle cx="17.5" cy="9" r="2.2"/><path d="M16 14.6c2.6.1 4.5 1.7 4.5 4.4"/></svg></span><span class="ct"><div class="t">Affiliations</div><div class="d">Church, sports & community groups and their donations.</div></span></a>
-        </div></div>
-
-        <div class="grp"><div class="gl">Payments &amp; Risk</div><div class="cards">
-          <a class="card" href="email-inbox.html"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span class="ct"><div class="t">Customer emails</div><div class="d">Emails sent to customers@in.simtectp.com that need assigning to a customer.</div></span></a>
-          <a class="card" href="arrears.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="ct"><div class="t">Arrears overview</div><div class="d">Worst-first arrears, watch &amp; contact list.</div></span></a>
-          <a class="card" href="arrears-texts.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg></span><span class="ct"><div class="t">Arrears texts</div><div class="d">Review and send arrears reminders.</div></span></a>
-        </div></div>
-
-        <div class="grp"><div class="gl">Delivery</div><div class="cards">
-          <a class="card" href="delivery.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 7h11v8H3zM14 10h4l3 3v2h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg></span><span class="ct"><div class="t">Delivery (office)</div><div class="d">Book, plan and track deliveries.</div></span></a>
-          <a class="card" href="driver.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M9 20l-5 2V6l5-2 6 2 5-2v16l-5 2-6-2z"/><path d="M9 4v16M15 6v16"/></svg></span><span class="ct"><div class="t">Driver run sheet</div><div class="d">Today's route for the driver.</div></span></a>
-          <a class="card" href="timesheet.html"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="ct"><div class="t">Timesheets</div><div class="d">Warehouse hours, approvals, staff and iPad set-up.</div></span></a>
-          <a class="card" href="driver-runs.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 7h11v8H3z"/><path d="M14 10h4l3 3v2h-7z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg></span><span class="ct"><div class="t">Delivery runs</div><div class="d">Build the day's run, watch it live, print the run sheet.</div></span></a>
-        </div></div>
-
-        <div class="grp"><div class="gl">Inventory</div><div class="cards">
-          <a class="card" href="stock.html"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg></span><span class="ct"><div class="t">Stock on hand</div><div class="d">Live inventory — opening count, stock received, less deliveries.</div></span></a>
-        </div></div>
-      </div>
+      <div class="sec-h">Daily Ezidebit settlement</div>
+      <div class="frame-wrap" style="margin-bottom:32px"><iframe id="importFrame" src="daily-import.html?embed=1&v=3" title="Daily import"></iframe></div>
 
     </div>
   </div>
@@ -370,6 +300,15 @@ window.addEventListener("message", e=>{
   }
 });
 const fmt=n=>n==null?"—":"$"+Math.round(n).toLocaleString();
+/* Today's work tiles. A tile that could not be counted says so (amber "?") —
+   it never shows a 0 it did not measure. */
+function setTask(id, n, sub, hot){
+  const el=document.getElementById(id); if(!el) return;
+  el.classList.remove("hot","clear","err");
+  if(n==null){ el.classList.add("err"); el.querySelector(".n").textContent="?"; }
+  else { el.querySelector(".n").textContent=n; el.classList.add(n>0?(hot?"hot":"live"):"clear"); }
+  el.querySelector(".s").textContent=sub||"";
+}
 const PERIODS={weekly:{per:7,total:156,word:"wk"},fortnightly:{per:14,total:78,word:"fn"},monthly:{per:30.44,total:36,word:"mo"}};
 const today=new Date();
 const todayStr=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
@@ -511,9 +450,6 @@ async function loadUrgent(){
     const urgent=rows.filter(r=>r.b.bucket==="urgent");
     const broke =rows.filter(r=>r.b.bucket==="broke");
 
-    document.getElementById("urgentBadge").textContent=urgent.length;
-    document.getElementById("urgentBadge").classList.toggle("clear",urgent.length===0);
-    document.getElementById("brokeBadge").textContent=broke.length;
 
     // ── status strip: delivered & in arrears ────────────────────────────
     /* ⚠ THE ARREARS NUMBER MEANS LITTLE ON ITS OWN. Two in arrears out of six
@@ -528,30 +464,9 @@ async function loadUrgent(){
       `of ${deliveredCount} delivered` +
       (broke.length ? ` \u00b7 ${broke.length} contacted, still not paying` : "");
 
-    const rowHtml=(r,withContact)=>{
-      const c=nm[r.o.customer_id]||{};
-      const label=(withContact?"✓ Contacted":"Re-contact");
-      const style=withContact
-        ? "background:none;border:1px solid #cfd6e2;color:#4a5b78"
-        : "background:#7a2420;border:none;color:#ffd9d5";
-      const btn=`<button onclick="event.stopPropagation();markContacted('${r.o.id}','${(c.name||"").replace(/'/g,"\\'")}',${Number(r.o.amount_paid_to_date||0)})" style="${style};border-radius:7px;padding:4px 10px;font-size:12px;cursor:pointer;white-space:nowrap">${label}</button>`;
-      return `<tr class="row" onclick="location.href='customer-detail.html?id=${r.o.id}'" style="cursor:pointer">
-        <td>${esc(c.name||"")}${c.mobile?`<div style="color:#8593a5;font-size:11.5px">${esc(c.mobile)}</div>`:""}</td>
-        <td class="num" style="white-space:nowrap">${fmt(r.b.behindBy)}<div style="color:#8593a5;font-size:11.5px">${r.b.reason==="nothing collected"?"nothing collected yet":r.b.silent&&r.b.periodsSilent!=null?`nothing for ${r.b.periodsSilent} ${r.b.word}`:`${Math.max(1,Math.round(r.b.periods))} missed, not made up`}</div></td>
-        <td class="num">${btn}</td></tr>`;
-    };
-    const tableHtml=(list,withContact,emptyMsg)=> list.length
-      ? `<table><thead><tr><th>Customer</th><th class="num">Behind</th><th></th></tr></thead><tbody>`
-        + list.map(r=>rowHtml(r,withContact)).join("") + `</tbody></table>`
-      : `<div class="none">${emptyMsg}</div>`;
-
-    document.getElementById("urgentBody").innerHTML=
-      tableHtml(urgent,true,"Nothing to chase — no un-contacted delivered customers are behind.");
-    document.getElementById("brokeBody").innerHTML=
-      tableHtml(broke,false,"None — every contacted customer is paying as agreed.");
   }catch(e){
-    document.getElementById("urgentBody").innerHTML=`<div class="load">Couldn't load: ${e.message||e}</div>`;
-    document.getElementById("sArrSub").textContent="";   // only on a load failure
+    document.getElementById("sArr").textContent="?";
+    document.getElementById("sArrSub").textContent="couldn't load: "+(e.message||e);
   }
 }
 
@@ -565,14 +480,11 @@ async function loadStrip(){
     document.getElementById("sReady").textContent=ready ?? 0;
     // unanswered calls waiting to be returned
     try{
-      const { count:missed } = await sb.from("v_missed_calls")
+      const { count:missed, error:mErr } = await sb.from("v_missed_calls")
         .select("id",{count:"exact",head:true}).is("returned_at", null);
-      if(missed){
-        document.getElementById("missedBar").style.display="flex";
-        document.getElementById("missedMsg").innerHTML =
-          `\u260E\uFE0F <b>${missed} missed call${missed==1?"":"s"} waiting to be returned.</b> Nobody has rung them back yet.`;
-      }
-    }catch(e){}
+      if(mErr) throw mErr;
+      setTask("tMissed", missed||0, missed ? "waiting to be rung back" : "all returned", true);
+    }catch(e){ setTask("tMissed", null, "couldn't count them — open the list"); }
     // booked deliveries where the customer has slipped since booking
     const {count:slipped}=await sb.from("v_booking_alerts")
       .select("order_id",{count:"exact",head:true});
@@ -598,29 +510,6 @@ async function loadStrip(){
     document.getElementById("sSalesSub").textContent=`${n} sale${n===1?"":"s"} this week`;
   }catch(e){ document.getElementById("sSalesSub").textContent=""; }
 }
-
-window.markContacted=async function(orderId, name, paidNow){
-  const choice=prompt(
-    "Put "+(name||"this customer")+" on watch after contact.\n\n"
-    +"How many clean payments do you want to see before they're considered settled?\n"
-    +"(They'll reappear immediately if a debit dishonours in the meantime.)",
-    "2");
-  if(choice===null) return;
-  const want=parseInt(choice,10);
-  if(isNaN(want)||want<1){ alert("Enter how many payments to watch for (1 or more)."); return; }
-  const note=prompt("Optional note (what was agreed):","")||null;
-  try{
-    const {error}=await sb.from("sim_orders").update({
-      arrears_contacted_at:new Date().toISOString(),
-      arrears_contacted_by:(window.SIMTEC_USER&&(window.SIMTEC_USER.full_name||window.SIMTEC_USER.email))||null,
-      arrears_watch_paid_base: Number(paidNow||0),
-      arrears_watch_payments: want,
-      arrears_contact_note: note
-    }).eq("id",orderId);
-    if(error) throw error;
-    loadUrgent();
-  }catch(e){ alert("Couldn't save: "+(e.message||e)); }
-};
 
 /* ---- NEEDS ATTENTION ------------------------------------------------------
    Reads home_alerts(), which returns one row per thing that is wrong, each
@@ -666,21 +555,21 @@ async function loadFulfil(){
       what:"Donation to their group — "+money(r.amount), who:"", mob:null,
       todo:"Pay it across to the group and mark it paid." }));
 
-    if(!rows.length){ box.style.display="none"; return; }
+    if(!rows.length){ box.innerHTML=""; FIX.rewards=0; paintFix(); return; }
     rows.sort((a,b)=> String(a.when||"").localeCompare(String(b.when||"")));   // oldest first
 
     box.innerHTML =
-      '<div class="alrt alrt-warn"><div class="ic">\u{1F381}</div><div class="bd">'
-      + '<div class="hd">Rewards to fulfil \u00b7 ' + rows.length + '</div>'
-      + '<div class="do">Each of these customers has chosen something and is waiting on us.</div>'
+      '<details><summary><span class="tag t-reward">Reward</span><span class="hl">'
+      + rows.length + ' customer' + (rows.length==1?' is':'s are') + ' waiting on a reward</span><span class="chev">\u203A</span></summary>'
+      + '<div class="body"><div>Each of these customers has chosen something and is waiting on us.</div>'
       + rows.map(r =>
           '<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08)">'
           + '<div style="font-weight:800">' + r.what + (r.who ? ' \u00b7 ' + esc(r.who) : '') + '</div>'
           + '<div class="dt">' + r.todo + ' \u00b7 ' + days(r.when)
           + (r.mob ? ' \u00b7 ' + tel(r.mob) : '') + '</div>'
           + '</div>').join("")
-      + '</div></div>';
-    box.style.display="";
+      + '</div></details>';
+    FIX.rewards = 1; paintFix();
   }catch(e){
     /* Fails LOUD, not silent: an empty panel here is indistinguishable from
        "nothing owed", and that is exactly how a waiting customer gets missed. */
@@ -690,7 +579,7 @@ async function loadFulfil(){
       + 'may be waiting without showing here. Tell Nigel.</div>'
       + '<div class="dt">' + String(e.message||e).replace(/[<>]/g,"") + '</div>'
       + '</div></div>';
-    box.style.display="";
+    FIX.rewards = 1; paintFix();
   }
 }
 
@@ -717,6 +606,12 @@ async function alertDone(key, headline){
   }
 }
 
+const FIX={alerts:0, rewards:0};
+function paintFix(){
+  const n=FIX.alerts+FIX.rewards;
+  document.getElementById("fixWrap").style.display = n ? "" : "none";
+  document.getElementById("fixCount").textContent = n ? n : "";
+}
 async function loadAlerts(){
   const box = document.getElementById("alertBox");
   if(!box) return;
@@ -724,46 +619,39 @@ async function loadAlerts(){
     const { data, error } = await sb.rpc("home_alerts_v2");   // v2 = the same alerts, minus anything ticked off
     if(error) throw error;
     const rows = (data||[]).slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
-    if(!rows.length){ box.style.display="none"; box.innerHTML=""; return; }
+    if(!rows.length){ box.innerHTML=""; FIX.alerts=0; paintFix(); return; }
 
     const look = {
-      "CRITICAL":{cls:"alrt-critical", ic:"\u26A0", tag:"Needs attention now"},
-      "ACT TODAY":{cls:"alrt-act",     ic:"\u26A0", tag:"Act today"},
-      "CHECK":    {cls:"alrt-check",   ic:"\u2139", tag:"Worth checking"},
-      "BACKLOG":  {cls:"alrt-backlog", ic:"\u2261", tag:"When there is time"}
+      "CRITICAL":{cls:"t-critical", tag:"Urgent"},
+      "ACT TODAY":{cls:"t-act",     tag:"Today"},
+      "CHECK":    {cls:"t-check",   tag:"Check"},
+      "BACKLOG":  {cls:"t-backlog", tag:"When there's time"}
     };
     const esc = t => String(t==null?"":t).replace(/[&<>"]/g, c =>
       ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
     box.innerHTML = rows.map(r=>{
       const L = look[r.level] || look["CHECK"];
-      return '<div class="alrt '+L.cls+'">'
-           +   '<div class="ic">'+L.ic+'</div>'
-           +   '<div class="bd">'
-           +     '<div class="hd">'+esc(r.headline)+'</div>'
-           +     '<div class="do">'+esc(r.what_to_do)+'</div>'
-           +     (r.detail ? '<div class="dt">'+esc(r.detail)+'</div>' : '')
+      return '<details'+(r.level==="CRITICAL"?' open':'')+'>'
+           + '<summary><span class="tag '+L.cls+'">'+L.tag+'</span><span class="hl">'+esc(r.headline)+'</span><span class="chev">\u203A</span></summary>'
+           + '<div class="body alrt" style="display:block;border:none;padding-top:0;margin:0;background:none;color:inherit">'
+           +   '<div>'+esc(r.what_to_do)+'</div>'
+           +   (r.detail ? '<div class="dt">'+esc(r.detail)+'</div>' : '')
            // ⚠ The links arrive as STRUCTURED DATA from home_alerts(), never as
            // HTML inside detail — detail carries customer names and must stay
-           // escaped. Label and href are both escaped here too. An alert with
-           // nothing sensible to open (payments belonging to nobody) returns an
-           // empty list and simply shows no buttons.
-           +     ((Array.isArray(r.links) && r.links.length)
-                   ? '<div class="lk">'
-                     + r.links.map(l => '<a href="'+esc(l.href)+'" title="Open this customer">'
-                                      + esc(l.label)+' \u2192</a>').join('')
-                     + '</div>'
-                   : '')
-           +     '<div class="lk" style="margin-top:8px">'
-           +       '<button onclick="alertDone(\''+esc(r.alert_key)+'\',\''+esc(r.headline).replace(/'/g,"&#39;")+'\')" '
-           +          'style="border:1px solid currentColor;background:transparent;color:inherit;'
-           +          'border-radius:8px;padding:6px 12px;font:inherit;font-weight:800;font-size:12.5px">'
-           +          'Done \u2713</button>'
-           +     '</div>'
+           // escaped. Label and href are both escaped here too.
+           +   ((Array.isArray(r.links) && r.links.length)
+                 ? '<div class="lk">' + r.links.map(l => '<a href="'+esc(l.href)+'" title="Open this customer">'+esc(l.label)+' \u2192</a>').join('') + '</div>'
+                 : '')
+           +   '<div class="lk" style="margin-top:8px">'
+           +     '<button onclick="alertDone(\''+esc(r.alert_key)+'\',\''+esc(r.headline).replace(/'/g,"&#39;")+'\')" '
+           +        'style="border:1px solid #c3ccda;background:#fff;color:#122347;border-radius:8px;padding:6px 12px;font:inherit;font-weight:800;font-size:12.5px;cursor:pointer">'
+           +        'Done \u2713</button>'
            +   '</div>'
-           + '</div>';
+           + '</div>'
+           + '</details>';
     }).join("");
-    box.style.display="";
+    FIX.alerts = rows.length; paintFix();
   }catch(e){
     box.innerHTML = '<div class="alrt alrt-critical"><div class="ic">\u26A0</div><div class="bd">'
       + '<div class="hd">The System could not check itself</div>'
@@ -771,7 +659,7 @@ async function loadAlerts(){
       + 'so problems may exist that are not shown here. Tell Nigel.</div>'
       + '<div class="dt">' + String(e.message||e).replace(/[<>]/g,"") + '</div>'
       + '</div></div>';
-    box.style.display="";
+    FIX.alerts = 1; paintFix();
   }
 }
 
@@ -782,8 +670,10 @@ async function loadReminders(){
   const box=document.getElementById("remindBox"); if(!box) return;
   // the page is office-only (auth.js data-roles); the view's row security does the rest
   const {data,error}=await sb.from("v_reminders_due").select("*").lte("days_until",7).order("due_date").order("due_time",{nullsFirst:false}).order("created_at");
-  if(error){ if(!/does not exist|schema cache/i.test(error.message||"")) console.error("load the reminders due", error); box.style.display="none"; return; }
+  if(error){ if(!/does not exist|schema cache/i.test(error.message||"")) console.error("load the reminders due", error); box.style.display="none"; setTask("tRemind", null, "couldn't load them"); return; }
   const rows=data||[];
+  { const dueN=rows.filter(r=>r.status!=="upcoming").length, soonN=rows.length-dueN;
+    setTask("tRemind", dueN, dueN ? "due now or overdue" : (soonN ? soonN+" coming up this week" : "nothing due"), true); }
   if(!rows.length){ box.style.display="none"; return; }
   const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   const d2=v=>{ const m=String(v||"").match(/^(\d{4})-(\d{2})-(\d{2})/); return m?m[3]+"/"+m[2]:""; };
@@ -820,72 +710,42 @@ loadFulfil();
 /* Arrears desk bar — how many are waiting to be called (11 Dec 2026). A failure to
    load says so; it never shows a zero it didn't measure. */
 async function loadDesk(){
-  const el=document.getElementById("deskMsg"); if(!el) return;
   const {data,error}=await sb.rpc("arrears_desk_list");
-  if(error){ el.textContent="Couldn't count the calls waiting ("+error.message+") — open the desk to see them."; return; }
+  if(error){ setTask("tDesk", null, "couldn't count them — open the desk"); return; }
   const rows=(data&&data.rows)||[], due=r=>["callback_due","promise_broken","call"].includes(r.next);
   const f=rows.filter(r=>r.tab==="failed"&&due(r)).length, o=rows.filter(r=>r.tab!=="failed"&&due(r)).length;
   const cb=rows.filter(r=>r.next==="callback_due").length;
-  el.textContent = f+" failed payment"+(f==1?"":"s")+" to call today · "+o+" other arrears customers to call"+(cb?" · "+cb+" call-back"+(cb==1?"":"s")+" due now":"");
+  setTask("tDesk", f+o, f+" failed payment"+(f==1?"":"s")+" · "+o+" other"+(cb?" · "+cb+" call-back"+(cb==1?"":"s")+" due":""), true);
 }
 loadDesk();
 setInterval(function(){ if(!document.hidden) loadDesk(); }, 300000);
-
-/* ---- new-order chime -------------------------------------------------------
-   The switch lives on this page (the office leaves the home screen open). The
-   preference is shared with the confirmation page through localStorage, and any
-   click on either page wakes the audio, so it only has to be turned on once. */
-let AC_H=null, SND_H = localStorage.getItem('simtec_order_sound') === 'on';
-
-function wakeAudio(){
-  try{
-    AC_H = AC_H || new (window.AudioContext||window.webkitAudioContext)();
-    if(AC_H.state === 'suspended') AC_H.resume();
-    return AC_H.state === 'running';
-  }catch(e){ return false; }
-}
-function paintSoundBar(){
-  const bar=document.getElementById('soundBar'); if(!bar) return;
-  bar.style.display='flex';
-  const live = SND_H && AC_H && AC_H.state === 'running';
-  document.getElementById('soundMsg').innerHTML = live
-    ? '\u{1F514} <b>New orders will chime on this screen.</b> Leave this page open in the office.'
-    : (SND_H ? '\u{1F515} <b>Sound needs one more tap.</b> Browsers only allow it after a click.'
-             : '\u{1F515} <b>New orders arrive silently.</b> Turn the sound on so the office hears them.');
-  document.getElementById('soundBtn').textContent = live ? 'Turn sound off' : 'Turn sound on';
-}
-function toggleOrderSound(){
-  if(SND_H && AC_H && AC_H.state === 'running'){
-    SND_H=false; localStorage.setItem('simtec_order_sound','off');
-  }else{
-    SND_H=true; localStorage.setItem('simtec_order_sound','on');
-    if(wakeAudio()) homeChime();          // prove it works
-  }
-  paintSoundBar();
-}
-function homeChime(){
-  if(!SND_H || !AC_H || AC_H.state !== 'running') return;
-  [[880,0],[1174.7,0.16],[1567.9,0.32]].forEach(([f,t])=>{
-    const o=AC_H.createOscillator(), g=AC_H.createGain();
-    o.type='sine'; o.frequency.value=f;
-    g.gain.setValueAtTime(0.0001, AC_H.currentTime+t);
-    g.gain.exponentialRampToValueAtTime(0.25, AC_H.currentTime+t+0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, AC_H.currentTime+t+0.42);
-    o.connect(g); g.connect(AC_H.destination); o.start(AC_H.currentTime+t); o.stop(AC_H.currentTime+t+0.45);
-  });
-}
-
-
-
 
 </script>
 <script>
 /* unmatched customer emails waiting — shown beside the menu link */
 (async()=>{ try{
   const c=window.sb||(window.supabase&&supabase.createClient("https://jvqjoenaungubpoegyvf.supabase.co","sb_publishable_J4MYTdJJyEaWe-GadpwdYA_upPT2rKw"));
-  const {count}=await c.from("customer_email_inbox").select("id",{count:"exact",head:true}).eq("status","unmatched");
+  const {count,error}=await c.from("customer_email_inbox").select("id",{count:"exact",head:true}).eq("status","unmatched");
+  if(error) throw error;
   if(count) document.getElementById("nMail").textContent="("+count+")";
-}catch(e){} })();
+  setTask("tMail", count||0, count ? "to match to a customer" : "none waiting", false);
+}catch(e){ setTask("tMail", null, "couldn't count them"); } })();
+
+/* 12 Dec 2026: confirmation calls waiting = orders not yet confirmed + paper orders
+   uploaded through the QR form and not yet entered (they show on the same page). */
+async function loadConf(){
+  try{
+    const [o,p]=await Promise.all([
+      sb.from("sim_orders").select("id",{count:"exact",head:true}).eq("confirmation_status","pending").neq("order_status","cancelled"),
+      sb.from("v_paper_orders_to_enter").select("submission_id",{count:"exact",head:true})
+    ]);
+    if(o.error) throw o.error; if(p.error) throw p.error;
+    const n=(o.count||0)+(p.count||0);
+    setTask("tConf", n, n ? [o.count?o.count+" to call":"", p.count?p.count+" paper to enter":""].filter(Boolean).join(" · ") : "all confirmed", true);
+  }catch(e){ setTask("tConf", null, "couldn't count them — open the page"); }
+}
+loadConf();
+setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); } }, 120000);
 </script>
 </body>
 </html>
