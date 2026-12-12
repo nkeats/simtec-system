@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simtec — Add Customer / Sale</title>
-<!-- SIMTEC_BUILD: add-customer 2026-12-03-01 (+ a refused sale no longer leaves an empty customer behind) -->
+<!-- SIMTEC_BUILD: add-customer 2026-12-12-01 (+ paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
 <style>
@@ -54,6 +54,22 @@
   .recent .meta{color:#6b7889;font-size:13px}
   .empty{color:#7a8798;font-size:13.5px;padding:6px 0}
   @media(max-width:640px){.grid,.grid.three{grid-template-columns:1fr}}
+  /* 12 Dec 2026 — paper-order mode: the photo of the signed form sits beside the entry form */
+  #paperView{display:none}
+  body.paperMode .wrap{max-width:none;margin:16px;display:grid;grid-template-columns:minmax(360px,47%) minmax(560px,1fr);gap:18px;align-items:start}
+  body.paperMode #paperView{display:flex;flex-direction:column;position:sticky;top:12px;height:calc(100vh - 24px);background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .pvHead{padding:12px 14px;border-bottom:1px solid var(--line);background:#f8fafc}
+  .pvHead b{color:var(--navy);font-size:15px}
+  .pvHead .m{font-size:12.5px;color:#5a6779;margin-top:3px}
+  .pvBar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .pvBar button{padding:6px 11px;font-size:13px;border-radius:7px;background:#fff;color:var(--navy);border:1px solid #cbd4df}
+  .pvBar button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .pvBar a{font-size:12.5px;color:#1f5aa8;margin-left:auto}
+  .pvStage{flex:1;overflow:auto;background:#3b4350;cursor:grab;position:relative}
+  .pvStage.drag{cursor:grabbing}
+  .pvStage canvas{display:block;margin:0 auto}
+  .pvNote{color:#fff;padding:18px;font-size:14px}
+  @media(max-width:1100px){ body.paperMode .wrap{grid-template-columns:1fr} body.paperMode #paperView{position:relative;height:70vh} }
 </style>
 </head>
 <body>
@@ -64,7 +80,22 @@
 </header>
 
 <div class="wrap">
+  <aside id="paperView">
+    <div class="pvHead"><b>Paper order form</b><div class="m" id="pvMeta"></div></div>
+    <div class="pvBar" id="pvPages"></div>
+    <div class="pvBar">
+      <button type="button" onclick="pvZoom(-1)" title="Zoom out">−</button>
+      <button type="button" onclick="pvZoom(0)" title="Fit the width">Fit</button>
+      <button type="button" onclick="pvZoom(1)" title="Zoom in">+</button>
+      <button type="button" onclick="pvRotate(-90)" title="Rotate left">↺</button>
+      <button type="button" onclick="pvRotate(90)" title="Rotate right">↻</button>
+      <a id="pvOpen" target="_blank" rel="noopener">Open full size ↗</a>
+    </div>
+    <div class="pvStage" id="pvStage"><canvas id="pvCanvas"></canvas></div>
+  </aside>
+  <div id="formCol">
   <div id="msg"></div>
+  <div id="paperWarn" style="display:none;background:#fdecec;border:1px solid #f2bdbd;border-left:5px solid #a02020;border-radius:9px;padding:12px 14px;margin-bottom:14px;font-size:13.5px;color:#7a1f1f"></div>
   <div id="conWarn" style="display:none;background:#eef4fb;border:1px solid #cfe0f2;border-left:5px solid #1f5aa8;border-radius:9px;padding:12px 14px;margin-bottom:14px">
     <div style="font-weight:700;color:#1f5aa8;font-size:14px">This mobile belongs to a consultant</div>
     <div id="conBody" style="font-size:13px;color:#33506f;margin-top:5px"></div>
@@ -215,6 +246,7 @@
     <h2>Recently added</h2>
     <div class="recent" id="recent"><div class="empty">Nothing yet — saved customers will appear here.</div></div>
   </div>
+  </div><!-- /formCol -->
 </div>
 
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
@@ -686,6 +718,16 @@ async function save(){
       // 19 Nov: the same answer the iPad saves (see checkDupe)
       existing_customer_match: (EXIST_NEED && EXIST_CHOICES[EXIST_CHOICE]) ? EXIST_CHOICE : null
     };
+    /* 12 Dec 2026: an order entered from a QR paper upload goes straight onto the
+       Confirmation calls list ('pending'), so the recorded call is made. Its welcome
+       email is HELD, exactly as paper orders have always been (none was ever sent) —
+       the customer already got their signed form + terms from the QR upload. The
+       office can release it from the customer page ("regenerate the summary"). */
+    if(PAPER){
+      order.confirmation_status = "pending";
+      order.welcome_held_at = new Date().toISOString();
+      order.welcome_held_reason = "Paper order keyed in by the office. The customer was emailed their signed form and terms from the QR upload; no welcome email goes automatically.";
+    }
     const {data:ord,error:e2} = await sb.from("sim_orders").insert(order).select("id").single();
     if(e2){
       /* 3 Dec 2026: the customer was saved in step 1, so a refused sale (e.g. the
@@ -724,6 +766,18 @@ async function save(){
     }
 
     let note = flag==="landline" ? "  (Heads up: the number looks like a landline — it won't receive texts.)" : "";
+    if(PAPER){
+      // tie the QR upload to this order: it leaves the "to enter" queue, and the GHL contact the
+      // upload made becomes the customer's (so the recorded call opens the right person)
+      const {data:linked,error:eL} = await sb.rpc("paper_upload_link",{p_submission:PAPER.submission_id, p_order:ord.id});
+      if(eL || linked!==true){
+        reportPaperErr("link the paper upload to the order (the sale IS saved)", eL||new Error("already linked"));
+        note += "  ⚠ The sale is saved, but the paper upload could not be ticked off — it will still show on the Confirmation page. Use 'Not a sale' there with the reason 'entered'.";
+      } else {
+        note += "  It is now on the Confirmation calls page, ready for the recorded call.";
+      }
+      exitPaperMode();
+    }
     show(`Saved ${first} ${last}` + (a2on ? ` and ${a2first} ${a2last}` : "") + "." + note, "ok");
     clearForm();
     loadRecent();
@@ -789,8 +843,103 @@ function clearForm(){
   scheduleTouched=false;
   document.querySelectorAll('#prodTable input[data-range]').forEach(i=>i.value="");
   recalcTotal();
+  if(PAPER) prefillPaper();   // "Clear form" on a paper order goes back to what the upload says, not to a blank form
   window.scrollTo({top:0,behavior:"smooth"});   // back to the top for the next entry
 }
+
+/* ================= 12 Dec 2026 — paper-order mode =================
+   [stated] Nigel: "create a draft order on the system for the office to check" and
+   "that will only work if the photo of the front page of the order is displayed side
+   by side on the screen with the add customer section".
+   Opened from the Confirmation page as add-customer.html?paper=<QR submission id>.
+   The photos (front page first) sit on the left; the details the consultant typed on
+   the QR form are filled in on the right, with the SALE DATE taken from the upload,
+   never today. Nothing is saved until the office checks it and presses Save. */
+let PAPER = null, PV = { i:0, zoom:1, rot:0, img:null };
+function reportPaperErr(what, e){ console.error("paper order: "+what, e); }
+function nzDateOf(ts){ return new Date(ts).toLocaleDateString("en-CA",{timeZone:"Pacific/Auckland"}); }
+function nzWhen(ts){ return new Date(ts).toLocaleString("en-NZ",{timeZone:"Pacific/Auckland",weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}); }
+async function loadPaper(){
+  const id = new URLSearchParams(location.search).get("paper");
+  if(!id) return;
+  const {data, error} = await sb.from("paper_order_uploads")
+    .select("submission_id,submitted_at,consultant_name,first_name,last_name,name,phone,email,photos,order_id,dismissed_at,extracted")
+    .eq("submission_id", id).maybeSingle();
+  if(error || !data){ show("Couldn't open that paper order: "+(error ? error.message : "it was not found")+". Enter it by hand from the photos in GHL.","err"); return; }
+  if(data.order_id){ show("This paper order has already been entered. Open it from the customer list, don't enter it again.","warn"); return; }
+  if(data.dismissed_at){ show("This upload was marked 'not a sale' on the Confirmation page. If that was wrong, tell Nigel before entering it.","warn"); }
+  PAPER = data;
+  document.body.classList.add("paperMode");
+  const photos = Array.isArray(data.photos) ? data.photos : [];
+  $("pvMeta").textContent = "Uploaded " + nzWhen(data.submitted_at) + (data.consultant_name ? " by " + data.consultant_name : " (consultant not given)")
+    + " · " + photos.length + " photo" + (photos.length===1?"":"s") + ". Check every field against the form before saving.";
+  $("pvPages").innerHTML = photos.map((p,i)=>`<button type="button" data-i="${i}" onclick="pvShow(${i})">${i===0?"Front":(i===1?"Back":"Photo "+(i+1))}</button>`).join("")
+    || '<span style="font-size:13px;color:#a02020">No photos came with this upload — open it in GHL.</span>';
+  // a consultant's own email on the upload: never put it on the customer
+  let staff = null;
+  try{ const r = await sb.rpc("paper_upload_staff_match",{p_email:data.email}); staff = r.data || null; }catch(_){}
+  PAPER.staffEmailOf = staff;
+  if(staff){
+    $("paperWarn").innerHTML = "<b>This upload was made with "+esc(staff)+"'s own email, not the customer's.</b> The customer's email is left blank — take it from the form. "
+      + "The customer was <b>not</b> sent their form and terms; ask "+esc(staff)+" to upload it again with the customer's details.";
+    $("paperWarn").style.display = "block";
+  }
+  prefillPaper();
+  if(photos.length) pvShow(0);
+}
+function prefillPaper(){
+  const d = PAPER; if(!d) return;
+  const ex = d.extracted || {};
+  let first = d.first_name || "", last = d.last_name || "";
+  if(!first && !last && d.name){ const parts = String(d.name).trim().split(/\s+/); first = parts.shift() || ""; last = parts.join(" "); }
+  const put = (id, v) => { const el = $(id); if(el && v != null && String(v).trim() !== "" && !el.value) el.value = String(v).trim(); };
+  put("first", first || ex.first_name); put("last", last || ex.last_name);
+  put("mobile", d.phone || ex.mobile);
+  if(!d.staffEmailOf) put("email", d.email || ex.email); else put("email", ex.email);
+  put("address", ex.address); put("city", ex.suburb || ex.city); put("postcode", ex.postcode);
+  put("consultant", d.consultant_name || ex.consultant);
+  $("orderDate").value = nzDateOf(d.submitted_at);          // the day of the sale, never the day it is keyed in
+  $("mobile").dispatchEvent(new Event("input"));            // runs the number check and the existing-customer check
+}
+function exitPaperMode(){
+  PAPER = null; document.body.classList.remove("paperMode");
+  $("paperWarn").style.display = "none";
+  try{ history.replaceState(null, "", "add-customer.html"); }catch(_){}
+}
+window.pvShow = function(i){
+  const photos = (PAPER && PAPER.photos) || []; if(!photos[i]) return;
+  PV.i = i; PV.rot = 0; PV.zoom = 1;
+  document.querySelectorAll("#pvPages button").forEach(b=>b.classList.toggle("on", Number(b.dataset.i)===i));
+  $("pvOpen").href = photos[i].url;
+  const st = $("pvStage"); st.querySelectorAll(".pvNote").forEach(n=>n.remove());
+  const img = new Image();
+  img.onload = () => { PV.img = img; pvDraw(); };
+  img.onerror = () => { PV.img = null; const c=$("pvCanvas"); c.width=0; c.height=0;
+    const n=document.createElement("div"); n.className="pvNote";
+    n.textContent = "This photo can't be shown here (it may be an iPhone HEIC photo). Use 'Open full size'.";
+    st.appendChild(n); };
+  img.src = photos[i].url;
+};
+function pvDraw(){
+  const img = PV.img, c = $("pvCanvas"), st = $("pvStage"); if(!img) return;
+  const side = (PV.rot % 180) !== 0;
+  const w = side ? img.naturalHeight : img.naturalWidth, h = side ? img.naturalWidth : img.naturalHeight;
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.save(); g.translate(w/2, h/2); g.rotate(PV.rot*Math.PI/180); g.drawImage(img, -img.naturalWidth/2, -img.naturalHeight/2); g.restore();
+  c.style.width = Math.round((st.clientWidth - 4) * PV.zoom) + "px";
+  c.style.height = "auto";
+}
+window.pvZoom = function(dir){ PV.zoom = dir===0 ? 1 : Math.min(5, Math.max(0.5, PV.zoom * (dir>0 ? 1.35 : 1/1.35))); pvDraw(); };
+window.pvRotate = function(deg){ PV.rot = (PV.rot + deg + 360) % 360; pvDraw(); };
+window.addEventListener("resize", ()=>{ if(PAPER) pvDraw(); });
+(function pvDragToPan(){
+  const st = $("pvStage"); let on=false, sx=0, sy=0, l=0, t=0;
+  st.addEventListener("mousedown", e=>{ on=true; sx=e.clientX; sy=e.clientY; l=st.scrollLeft; t=st.scrollTop; st.classList.add("drag"); e.preventDefault(); });
+  window.addEventListener("mousemove", e=>{ if(!on) return; st.scrollLeft = l-(e.clientX-sx); st.scrollTop = t-(e.clientY-sy); });
+  window.addEventListener("mouseup", ()=>{ on=false; st.classList.remove("drag"); });
+  st.addEventListener("wheel", e=>{ if(!e.ctrlKey) return; e.preventDefault(); pvZoom(e.deltaY<0?1:-1); }, {passive:false});
+})();
 
 // init
 $("orderDate").value = localISO(new Date());
@@ -798,6 +947,7 @@ $("orderDate").max = localISO(new Date());   // the date picker won't offer futu
 loadConsultants();
 loadPrices();
 loadRecent();
+loadPaper();
 </script>
 </body>
 </html>
