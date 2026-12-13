@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Simtec AU — Arrears desk</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
+<script src="auth.js?v=3" data-roles="admin,manager,office"></script>
+<!-- =============================================================================
+  AUSTRALIAN ARREARS DESK — 13 Dec 2026
+  [stated] Nigel: "we have a good arrears follow up now in NZ can we duplicate this for
+  AUS with the correct legislation and letters to be compliant in QLD, where for most of
+  the arrears, we will end up taking them to small claims" · "the main difference is all
+  the australian arrears are delivered" · "I want the call out to go through all the
+  numbers in GHL on a rotary".
+
+  One screen for Cherelee: who to call, call them (GHL Australia, the System picks the
+  number — a different one every call), record what happened, take a card payment on
+  the call, send the letters, and build the QCAT small-claims pack.
+
+  ⚠ NOTHING ABOUT WHAT IS ALLOWED IS DECIDED ON THIS PAGE. The server decides:
+    reading the book        : au-gateway  (list · notes · note)
+    calling + the rules     : au-call link (hours in the customer's state, public holidays,
+                              3 contacts a week / 10 a month — ACCC/ASIC guideline s.4, s.5)
+    the rotary number       : au-call link → au_dial_pick()  (NZ project)
+    card payment            : au-call card / card_confirm  (Stripe AUSTRALIA's own page —
+                              the card number never touches this page or our database)
+    letters                 : au-call letter  (the wording lives in the function, once;
+                              letters count as contacts; a demand is refused if there was
+                              no overdue notice 7+ days earlier, the debt is disputed,
+                              or the agreement is over 6 years old)
+  ⚠ Never type bank account or card numbers into a note — the page refuses them.
+  ⚠ QCAT steps are logged as channel "qcat" — they are not contacts with the customer.
+============================================================================== -->
+<style>
+:root{--navy:#0f2c57;--ink:#1b2a41;--sub:#64748b;--line:#dfe5ee;--bg:#f3f5f9;--card:#fff;
+  --red:#b4342e;--redbg:#fdecec;--amber:#a86a00;--amberbg:#fff6e0;--green:#1c6b34;--greenbg:#e8f5ec;--blue:#1d4ed8;--bluebg:#e8efff;--purple:#5b3a7a;--purplebg:#f1eaf7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+a{color:var(--navy)}
+.aunav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#0b2140;padding:7px 14px}
+.aunav a{color:#cfe0f7;text-decoration:none;font-size:13px;font-weight:600;padding:5px 10px;border-radius:999px}
+.aunav a:hover{background:rgba(255,255,255,.10);color:#fff}
+.aunav a.on{background:#fff;color:#0b2140}
+.aunav .sp{flex:1}
+.aunav .au{color:#8fb0dd;font-size:12px;letter-spacing:.04em}
+header{background:var(--navy);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header .t{font-weight:800;font-size:18px}
+header .who{margin-left:auto;font-size:12.5px;opacity:.85}
+.tabs{display:flex;gap:6px;padding:12px 20px 0;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:#fff;border-radius:10px 10px 0 0;padding:10px 14px;font-weight:700;cursor:pointer;color:var(--sub);font-size:13.5px}
+.tab.on{background:var(--card);color:var(--navy);box-shadow:0 -2px 0 var(--navy) inset}
+.tab .c{display:inline-block;min-width:22px;padding:1px 7px;border-radius:20px;background:#e9edf3;color:var(--ink);font-size:12px;margin-left:6px}
+.tab.hot .c{background:var(--red);color:#fff}
+.wrap{display:grid;grid-template-columns:minmax(380px,1fr) minmax(440px,540px);gap:16px;padding:0 20px 20px}
+@media (max-width:1000px){.wrap{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:0 12px 12px 12px;padding:14px}
+.strip{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.pill{background:#f6f8fb;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--sub)}
+.pill b{display:block;font-size:19px;color:var(--ink)}
+.note{border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:10px}
+.note.red{background:var(--redbg);color:var(--red);border:1px solid #efc6c2}
+.note.amber{background:var(--amberbg);color:#6b4a00;border:1px solid #f0dca8}
+.note.blue{background:var(--bluebg);color:#1e3a8a;border:1px solid #c9d7fb}
+.note.green{background:var(--greenbg);color:var(--green);border:1px solid #bcdcc6}
+.note.purple{background:var(--purplebg);color:var(--purple);border:1px solid #dccbe8}
+.search{width:100%;margin-bottom:8px}
+.list{max-height:calc(100vh - 300px);overflow-y:auto;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 8px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:#f7f9fc}
+.row.sel{background:#eef3ff;box-shadow:3px 0 0 var(--navy) inset}
+.row .nm{font-weight:700}
+.row .sm{font-size:12px;color:var(--sub)}
+.chip{display:inline-block;border-radius:20px;padding:2px 9px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.chip.red{background:var(--red);color:#fff}
+.chip.navy{background:var(--navy);color:#fff}
+.chip.amber{background:var(--amberbg);color:#6b4a00}
+.chip.green{background:var(--greenbg);color:var(--green)}
+.chip.purple{background:var(--purplebg);color:var(--purple)}
+.chip.grey{background:#e9edf3;color:var(--sub)}
+.side{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;align-self:start;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}
+.side h2{margin:0 0 2px;font-size:20px}
+.side h3{margin:16px 0 6px;font-size:14px;color:var(--navy);border-top:1px solid var(--line);padding-top:12px}
+.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.kv div{background:#f6f8fb;border-radius:9px;padding:7px 9px}
+.kv .k{font-size:11px;color:var(--sub)}
+.kv .v{font-weight:700}
+.btn{border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:9px;padding:9px 13px;font-weight:700;font-size:13.5px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.big{width:100%;padding:14px;font-size:16px;border:none;background:#16803c;color:#fff;margin-top:6px}
+.btn.navy{background:var(--navy);color:#fff;border:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.out{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.out .btn{text-align:left;padding:11px 12px}
+.out .btn.pri{background:var(--greenbg);border-color:#bcdcc6;color:var(--green)}
+.fromnum{font-size:26px;font-weight:800;letter-spacing:.5px;color:var(--navy);margin:4px 0}
+label.f{display:block;font-size:12px;color:var(--sub);margin:10px 0 4px}
+input,textarea,select{width:100%;padding:9px 10px;border:1px solid #cbd4df;border-radius:8px;font:inherit}
+.script{background:#f6f8fb;border:1px dashed #cbd4df;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+.script ol{margin:6px 0 0 18px;padding:0}
+.hist{font-size:12.5px;color:var(--sub)}
+.hist .h{padding:6px 0;border-bottom:1px dashed var(--line)}
+.steps{font-size:12.5px;margin:6px 0 0 18px;padding:0}
+.err{color:var(--red);font-weight:600}
+.muted{color:var(--sub)}
+.hidden{display:none!important}
+details.set{margin:0 20px 20px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+details.set summary{cursor:pointer;font-weight:700;color:var(--navy)}
+</style>
+<script>
+window.simtecClient = window.simtecClient || async function(){
+  for (let i = 0; i < 150 && !window.SIMTEC_SB; i++) await new Promise(r => setTimeout(r, 100));
+  return window.SIMTEC_SB || null;
+};
+</script>
+</head>
+<body>
+<div class="aunav">
+  <a href="home.html">&#8962; Home</a>
+  <a href="au-arrears-desk.html" class="on">Arrears desk</a>
+  <a href="au-collections.html">Chase list</a>
+  <a href="au-arrears.html">Daily payments</a>
+  <a href="au-contracts-import.html">Contract import</a>
+  <a href="au-paysmart-import.html">Paysmart</a>
+  <a href="au-payers.html">Payer export</a>
+  <span class="sp"></span><span class="au">AUSTRALIA</span>
+</div>
+<header>
+  <span class="t">📞 Australian arrears desk</span>
+  <span id="asAt" style="font-size:12.5px;opacity:.85">Loading…</span>
+  <span class="who" id="who"></span>
+</header>
+
+<div class="tabs" id="tabs">
+  <button class="tab hot" data-tab="call">Call today<span class="c" id="c_call">–</span></button>
+  <button class="tab" data-tab="cb">Call-backs &amp; promises<span class="c" id="c_cb">–</span></button>
+  <button class="tab" data-tab="letters">Letters to send<span class="c" id="c_letters">–</span></button>
+  <button class="tab" data-tab="ready">Ready for QCAT<span class="c" id="c_ready">–</span></button>
+  <button class="tab" data-tab="qcat">At QCAT<span class="c" id="c_qcat">–</span></button>
+  <button class="tab" data-tab="all">Everyone owing<span class="c" id="c_all">–</span></button>
+</div>
+<div class="wrap">
+  <div class="panel">
+    <div class="strip" id="strip"></div>
+    <div id="tabNote"></div>
+    <input type="search" class="search" id="q" placeholder="Search name, account or phone">
+    <div class="list" id="list"><div class="muted" style="padding:12px">Loading…</div></div>
+  </div>
+  <div class="side" id="side"><div class="muted">Pick a customer from the list. "Call today" is in the order to work it: call-backs and broken promises first, then the newest failed payments.</div></div>
+</div>
+
+<details class="set" id="setBox">
+  <summary>⚙ Calling numbers (the rotary)</summary>
+  <p class="muted" style="font-size:13px">Every number in GHL Australia that calls can go out on — one per line. The desk gives each call
+  the number used longest ago that hasn't been used on that customer in the last 14 days. Only an admin or manager can save.</p>
+  <div id="numList" class="hist"></div>
+  <textarea id="numBox" rows="6" placeholder="07 3123 4567&#10;0400 123 456"></textarea>
+  <button class="btn navy" style="margin-top:8px" onclick="saveNumbers()">Save the numbers</button>
+  <span id="numMsg" style="margin-left:8px"></span>
+</details>
+
+<script>
+/* ---------- plumbing ------------------------------------------------------ */
+const NZ_KEY  = "sb_publishable_J4MYTdJJyEaWe-GadpwdYA_upPT2rKw";
+const GW_URL  = "https://jvqjoenaungubpoegyvf.supabase.co/functions/v1/au-gateway";
+const CALL_URL = "https://jvqjoenaungubpoegyvf.supabase.co/functions/v1/au-call";
+async function token(){
+  const sb = await window.simtecClient();
+  if(!sb) throw new Error('Not signed in — refresh the page and sign in.');
+  const s = await sb.auth.getSession();
+  const t = s && s.data && s.data.session ? s.data.session.access_token : '';
+  if(!t) throw new Error('Your session has expired — refresh and sign in again.');
+  return t;
+}
+async function auCall(op, payload){
+  const r = await fetch(GW_URL, { method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+await token(), apikey:NZ_KEY},
+    body: JSON.stringify(Object.assign({op}, payload||{})) });
+  let d={}; try{ d = await r.json(); }catch(e){}
+  if(!r.ok || d.error) throw new Error(d.error || ('Server said '+r.status));
+  return d;
+}
+async function callFn(body){
+  const r = await fetch(CALL_URL, { method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+await token(), apikey:NZ_KEY},
+    body: JSON.stringify(body) });
+  let d={}; try{ d = await r.json(); }catch(e){}
+  if(!r.ok && !d.problems) { const e = new Error(d.error || ('Server said '+r.status)); e.blocked = d.blocked; throw e; }
+  return d;
+}
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => (n==null||n==='') ? '—' : '$'+Number(n).toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2});
+const digits = v => String(v||'').replace(/\D/g,'');
+const qldToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Brisbane'}).format(new Date());
+const dShort = s => { if(!s) return '—'; const d = new Date(String(s).length===10 ? s+'T12:00:00+10:00' : s);
+  return isNaN(d) ? String(s) : d.toLocaleDateString('en-AU',{timeZone:'Australia/Brisbane',day:'numeric',month:'short',year:'2-digit'}); };
+const daysSince = s => s ? Math.floor((Date.now() - Date.parse(String(s).length===10 ? s+'T12:00:00+10:00' : s))/86400000) : null;
+const first = n => { const s = String(n||''); const f = s.includes(',') ? s.split(',')[1] : s.split(' ')[0]; const t=(f||'').trim(); return t ? t[0].toUpperCase()+t.slice(1).toLowerCase() : 'them'; };
+const phone = m => { const d = digits(m); if(!d) return ''; const l = d.startsWith('61') ? '0'+d.slice(2) : d;
+  return /^04/.test(l) ? l.replace(/^(\d{4})(\d{3})(\d+)$/,'$1 $2 $3') : l.replace(/^(\d{2})(\d{4})(\d+)$/,'$1 $2 $3'); };
+
+/* ---------- state ---------------------------------------------------------- */
+let ROWS = [], NOTES = {}, TAB = 'call', SEL = null, CALL = null, CARD = null, HIST = null, FLASH = null;
+
+/* ---------- what stage is each customer at? -------------------------------
+   Built from the chase log (au_collection_notes) — the same log au-collections uses.
+   Letters and QCAT steps are notes too, so there is one history per customer. */
+function enrich(r){
+  const ns = NOTES[digits(r.payer_id)] || [];
+  const last = (re, ch) => { for (let i = ns.length-1; i >= 0; i--) { const n = ns[i]; if ((!ch || n.channel===ch) && re.test(String(n.outcome||''))) return n; } return null; };
+  const today = qldToday();
+  const x = { ns };
+  x.overdue = last(/overdue notice/i);
+  x.demand = last(/letter of demand/i);
+  x.arrange = last(/arrangement/i);
+  x.qcat = last(/./, 'qcat');
+  x.dispute = (() => { for (let i = ns.length-1; i >= 0; i--) { const n = ns[i]; if (n.channel && n.channel!=='qcat') return /disput/i.test(String(n.outcome||'')) ? n : null; } return null; })();
+  x.hardship = last(/hardship/i);
+  x.lastContact = (() => { for (let i = ns.length-1; i >= 0; i--) if (['call','text','email','letter','visit'].includes(ns[i].channel)) return ns[i]; return null; })();
+  x.contactedToday = x.lastContact && String(x.lastContact.noted_at||'').slice(0,10) === today;
+  x.paidSince = at => r.last_paid && at && String(r.last_paid) >= String(at).slice(0,10);
+  x.next = r.next_action ? String(r.next_action).slice(0,10) : null;
+  const promised = last(/promis|arrangement/i);
+  x.broken = promised && x.next && x.next < today && !x.paidSince(promised.noted_at);
+  x.cbDue = x.next && x.next <= today && !x.broken;
+  x.owing = Number(r.balance_owing||0);
+  x.hasAddress = !!(r.city || r.address1);
+  // the letter ladder
+  x.stage = x.qcat ? 'qcat'
+    : (x.demand && daysSince(x.demand.noted_at) >= 15 && !x.paidSince(x.demand.noted_at) && !(x.arrange && x.arrange.noted_at > x.demand.noted_at) && !x.dispute) ? 'ready'
+    : x.demand ? 'demand'
+    : x.overdue ? 'overdue' : 'none';
+  x.needsOverdue = x.stage==='none' && (Number(r.fails_60d||0) >= 2 || ['chronic','serious','on hold'].includes(r.chase));
+  x.needsDemand = x.stage==='overdue' && daysSince(x.overdue.noted_at) >= 7 && !x.paidSince(x.overdue.noted_at) && !x.dispute
+                  && !(x.arrange && x.arrange.noted_at > x.overdue.noted_at);
+  x.chaseable = !['ok','closed','unlikely'].includes(r.chase) || Number(r.fails_60d||0) > 0;
+  return x;
+}
+function owingRows(){ return ROWS.filter(r => r.status !== 'archived' && !r.unlikely && r.chase !== 'closed' && Number(r.balance_owing||0) > 0); }
+function rowsFor(tab){
+  const base = owingRows();
+  if (tab === 'all') return base;
+  if (tab === 'cb') return base.filter(r => r._x.broken || r._x.cbDue);
+  if (tab === 'letters') return base.filter(r => r._x.needsOverdue || r._x.needsDemand);
+  if (tab === 'ready') return base.filter(r => r._x.stage === 'ready');
+  if (tab === 'qcat') return base.filter(r => r._x.stage === 'qcat');
+  // call today: anyone not paying, not at QCAT, not already contacted today
+  return base.filter(r => r._x.chaseable && !['qcat','ready'].includes(r._x.stage) && !r._x.contactedToday);
+}
+function order(a, b){
+  const s = r => r._x.broken ? 0 : r._x.cbDue ? 1 : 2;
+  if (s(a) !== s(b)) return s(a) - s(b);
+  return String(b.last_fail||'').localeCompare(String(a.last_fail||'')) || (Number(b.balance_owing||0) - Number(a.balance_owing||0));
+}
+
+/* ---------- load ----------------------------------------------------------- */
+async function load(){
+  try {
+    const [l, n] = await Promise.all([auCall('list'), auCall('notes')]);
+    ROWS = l.rows || [];
+    NOTES = {};
+    (n.rows || []).sort((a,b) => String(a.noted_at).localeCompare(String(b.noted_at)))
+      .forEach(x => { const k = digits(x.payer_id); (NOTES[k] = NOTES[k] || []).push(x); });
+    ROWS.forEach(r => r._x = enrich(r));
+    $('asAt').textContent = 'Updated ' + new Date().toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane',hour:'numeric',minute:'2-digit'}) + ' QLD time';
+    render();
+    if (SEL) { const r = ROWS.find(x => digits(x.payer_id) === SEL); if (r) drawSide(r); }
+  } catch(e) {
+    $('list').innerHTML = `<div class="note red" style="margin:10px">Could not load the Australian book: ${esc(e.message)}</div>`;
+  }
+}
+function render(){
+  ['call','cb','letters','ready','qcat','all'].forEach(t => $('c_'+t).textContent = rowsFor(t).length);
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
+  const all = owingRows();
+  const sum = a => a.reduce((s,r) => s + Number(r.balance_owing||0), 0);
+  $('strip').innerHTML = `
+    <div class="pill"><b>${money(sum(all))}</b>owed by ${all.length} customers</div>
+    <div class="pill"><b>${rowsFor('call').length}</b>to call today</div>
+    <div class="pill"><b>${rowsFor('ready').length}</b>ready for QCAT (${money(sum(rowsFor('ready')))})</div>`;
+  const notes = {
+    call: 'Customers not paying, not yet at QCAT, and not spoken to today. Call-backs and broken promises are at the top.',
+    cb: 'Call-backs that are due, and promises to pay whose date has passed with no payment since.',
+    letters: 'Who needs a letter next: an overdue notice (2+ failed payments, or on hold), or a letter of demand (overdue notice 7+ days ago and still not paying).',
+    ready: 'Letter of demand sent 15+ days ago, no payment or arrangement since, and not disputed. Build the QCAT pack.',
+    qcat: 'Customers with a QCAT claim under way. Record each step as it happens.',
+    all: 'Everyone who still owes money, excluding archived and "unlikely to collect".'
+  };
+  $('tabNote').innerHTML = `<div class="note blue">${notes[TAB]}</div>`;
+  const q = $('q').value.trim().toLowerCase(), qd = digits(q);
+  let rows = rowsFor(TAB).slice().sort(order);
+  if (q) rows = rows.filter(r => String(r.customer||'').toLowerCase().includes(q) || (qd && (digits(r.payer_id).includes(qd) || digits(r.mobile).includes(qd))));
+  $('list').innerHTML = rows.length ? rows.slice(0, 400).map(r => {
+    const x = r._x, chips = [];
+    if (x.broken) chips.push('<span class="chip red">Promise broken</span>');
+    else if (x.cbDue) chips.push('<span class="chip red">Call-back due</span>');
+    if (x.stage === 'ready') chips.push('<span class="chip purple">Ready for QCAT</span>');
+    if (x.stage === 'qcat') chips.push('<span class="chip purple">'+esc(String(x.qcat.outcome||'At QCAT'))+'</span>');
+    if (x.needsDemand) chips.push('<span class="chip amber">Letter of demand</span>');
+    if (x.needsOverdue) chips.push('<span class="chip amber">Overdue notice</span>');
+    if (x.dispute) chips.push('<span class="chip grey">Disputed</span>');
+    if (x.contactedToday) chips.push('<span class="chip green">Done today</span>');
+    return `<div class="row ${SEL===digits(r.payer_id)?'sel':''}" onclick="pick('${esc(digits(r.payer_id))}')">
+      <div><div class="nm">${esc(r.customer||'(no name)')}</div>
+        <div class="sm">${esc(r.payer_id)} · owes ${money(r.balance_owing)} · ${r.fails_60d||0} failed in 60 days${r.last_fail?' (last '+dShort(r.last_fail)+')':''}</div>
+        <div class="sm">${x.lastContact ? 'Last: '+esc(x.lastContact.outcome||'')+' · '+dShort(x.lastContact.noted_at) : 'Never contacted'}</div></div>
+      <div style="text-align:right">${chips.join('<br>')}</div></div>`;
+  }).join('') + (rows.length > 400 ? `<div class="muted" style="padding:10px">Showing the first 400 — search to find others.</div>` : '')
+  : '<div class="muted" style="padding:12px">Nobody here.</div>';
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => { TAB = b.dataset.tab; render(); });
+$('q').oninput = render;
+
+/* ---------- one customer --------------------------------------------------- */
+async function pick(id){
+  SEL = id; CALL = null; CARD = null; HIST = null; render();
+  const r = ROWS.find(x => digits(x.payer_id) === id); if (!r) return;
+  drawSide(r);
+  try { HIST = await callFn({ mode:'history', payer_id:id }); if (SEL === id) drawSide(r); } catch(e) { /* the side panel still works without it */ }
+}
+function drawSide(r){
+  const x = r._x, id = digits(r.payer_id), fn = first(r.customer);
+  const card = HIST ? Number(HIST.card_paid||0) : 0;
+  const c = HIST && HIST.client ? HIST.client : {};
+  const flash = FLASH && FLASH.id === id ? `<div class="note green">${FLASH.html}</div>` : ''; if (FLASH && FLASH.id === id) FLASH = null;
+  const warn = [];
+  if (x.dispute) warn.push(`<div class="note amber"><b>They dispute this debt</b> (${dShort(x.dispute.noted_at)}): “${esc(x.dispute.note||'')}”. Sort that out before any demand (guideline s.13).</div>`);
+  if (x.hardship) warn.push(`<div class="note amber"><b>Hardship noted</b> ${dShort(x.hardship.noted_at)}: “${esc(x.hardship.note||'')}”.</div>`);
+  if (x.broken) warn.push(`<div class="note red"><b>Promise broken.</b> They were to pay by ${dShort(x.next)} — nothing has come in since.</div>`);
+  else if (x.cbDue) warn.push(`<div class="note red"><b>Call-back due</b> ${dShort(x.next)}.</div>`);
+  const letters = [x.overdue && `Overdue notice ${dShort(x.overdue.noted_at)}`, x.demand && `Letter of demand ${dShort(x.demand.noted_at)}`, x.arrange && `Arrangement ${dShort(x.arrange.noted_at)}`].filter(Boolean);
+  $('side').innerHTML = `
+    ${flash}
+    <h2>${esc(r.customer||'(no name)')}</h2>
+    <div class="muted">${esc(r.payer_id)} · ${esc(phone(r.mobile)||'no phone')} · ${esc(r.email||'no email')}<br>
+      ${esc([c.address1||c.address1_provider, r.city||c.suburb, r.state, c.postcode||c.postcode_provider].filter(Boolean).join(', ') || 'No street address on file')}
+      · <a href="au-collections.html" target="_blank" rel="noopener">Chase list ↗</a></div>
+    ${warn.join('')}
+    <div class="kv">
+      <div><div class="k">Still owing</div><div class="v">${money(Math.max(Number(r.balance_owing||0) - card, 0))}</div></div>
+      <div><div class="k">Payment</div><div class="v">${money(r.next_payment_amt)} ${esc(r.billing_period||'')}</div></div>
+      <div><div class="k">Plan total</div><div class="v">${money(r.contract_value)}</div></div>
+      <div><div class="k">Last paid</div><div class="v">${dShort(r.last_paid)}</div></div>
+      <div><div class="k">Failed (60 days)</div><div class="v">${r.fails_60d||0} · ${money(r.failed_amt_60d)}</div></div>
+      <div><div class="k">Last failed</div><div class="v">${dShort(r.last_fail)}</div></div>
+    </div>
+    ${card ? `<div class="note blue">${money(card)} has been paid by card on our calls. Ezidebit does not know about it — the balance above already takes it off. Adjust the schedule in EziOnline.</div>` : ''}
+    <div id="callArea">
+      <button class="btn big" id="callBtn" onclick="startCall()" ${r.mobile?'':'disabled'}>📞 Call ${esc(fn)} through GHL Australia</button>
+      <div class="grid2" style="margin-top:8px">
+        <button class="btn" onclick="theyRang()">☎ They rang us — record it</button>
+        <button class="btn" onclick="noteOnly()">✎ Add a note</button>
+      </div>
+      <div class="note blue" style="margin-top:8px">Press <b>Call</b> (or <b>They rang us</b>) and this panel changes to <b>How did it go?</b> — that's where you take a card payment on the call and record the result.</div>
+      <div class="script"><b>What to say</b>
+        <ol>
+          <li>"Hi, is that ${esc(fn)}?" — make sure it's them before you mention the account.</li>
+          <li>"It's [your name] from Simtec Therapeutic. Just so you know, this call is recorded."</li>
+          <li>"Your mattress payments haven't been coming through. Is everything OK?"</li>
+          <li>Listen. Then fix it now: take a card payment on this call, set up the direct debit again, or agree an arrangement they can afford.</li>
+          <li>If they're struggling, mention the free National Debt Helpline: 1800 007 007.</li>
+        </ol></div>
+    </div>
+
+    <h3>Letters</h3>
+    <div class="hist">${letters.length ? letters.join(' · ') : 'No letters sent yet.'}</div>
+    <div class="grid3" style="margin-top:8px">
+      <button class="btn" onclick="letterForm('overdue')">Overdue notice</button>
+      <button class="btn" onclick="letterForm('demand')">Letter of demand</button>
+      <button class="btn" onclick="letterForm('arrangement')">Confirm arrangement</button>
+    </div>
+    <div id="letterArea"></div>
+
+    <h3>QCAT small claims</h3>
+    <div class="hist">${x.stage==='qcat' ? 'Latest: <b>'+esc(x.qcat.outcome)+'</b> '+dShort(x.qcat.noted_at) : x.stage==='ready' ? '<b>Ready</b> — the letter of demand has run its 14 days.' : 'Not ready: a letter of demand has to be sent and 14 days pass first.'}</div>
+    <div class="grid2" style="margin-top:8px">
+      <button class="btn navy" onclick="qcatPack()" ${['ready','qcat'].includes(x.stage)?'':'disabled'}>Build the QCAT pack</button>
+      <button class="btn" onclick="qcatStepForm()" ${['ready','qcat'].includes(x.stage)?'':'disabled'}>Record a QCAT step</button>
+    </div>
+    <div id="qcatArea"></div>
+
+    <h3>History</h3>
+    <div class="hist">${x.ns.length ? x.ns.slice().reverse().slice(0,25).map(n => `<div class="h"><b>${esc(n.outcome||'')}</b> · ${esc(n.channel||'')} · ${dShort(n.noted_at)}${n.noted_by?' · '+esc(n.noted_by):''}${n.note?'<br>“'+esc(n.note)+'”':''}</div>`).join('') : 'Nothing logged yet.'}</div>`;
+}
+
+/* ---------- calling: GHL Australia + the rotary ---------------------------- */
+async function startCall(){
+  const r = ROWS.find(x => digits(x.payer_id) === SEL); if (!r) return;
+  const w = window.open('', 'simtecGhlAu');              // inside the click, so it isn't blocked
+  const b = $('callBtn'); b.disabled = true; b.textContent = 'Checking…';
+  try {
+    const d = await callFn({ mode:'link', payer_id: SEL });
+    if (!d.ok) throw Object.assign(new Error(d.error || 'Refused'), { blocked: d.blocked });
+    CALL = { id: SEL, inbound: false };
+    if (w && !w.closed) { w.location.href = d.url; } else window.open(d.url, 'simtecGhlAu');
+    const fromN = d.from_number ? phone(d.from_number) : null;
+    drawOutcomes(fromN
+      ? `<div><b>Call from:</b></div><div class="fromnum">${esc(fromN)}</div>
+         In the GHL tab press the phone icon, then <b>Change</b> at the top of the dialer and pick <b>${esc(fromN)}</b> before you dial.
+         <div class="muted" style="margin-top:4px">A different number every call — the System picks the one used longest ago that hasn't rung ${esc(first(r.customer))} in the last 14 days.</div>`
+      : `<b>No calling numbers are set up yet</b>, so GHL will choose. Put the numbers in "Calling numbers" at the bottom of this page.`);
+  } catch(e) {
+    if (w && !w.closed) w.close();
+    b.disabled = false; b.textContent = '📞 Call ' + first(r.customer) + ' through GHL Australia';
+    $('callArea').insertAdjacentHTML('afterbegin', `<div class="note red">${esc(e.message)}</div>`);
+  }
+}
+function theyRang(){ CALL = { id: SEL, inbound: true }; drawOutcomes('They rang us. Tell them the call is recorded, then save how it went.'); }
+function noteOnly(){ CALL = { id: SEL, inbound: false, noteOnly: true }; drawOutcomes('Add a note to the history (this is not counted as a contact).'); showForm('note'); }
+
+function drawOutcomes(how){
+  const r = ROWS.find(x => digits(x.payer_id) === SEL);
+  const suggest = Math.max(10, Math.min(Number(r.failed_amt_60d||0) || Number(r.next_payment_amt||0) || 10, Number(r.balance_owing||0))).toFixed(2);
+  CALL.suggest = suggest;
+  $('callArea').innerHTML = `
+    <div class="note blue">${how}</div>
+    ${CALL.noteOnly ? '' : `<div style="font-weight:700;margin-top:10px">How did it go?</div>
+    <div class="out">
+      <button class="btn pri" onclick="showForm('card')">💳 Take card payment now</button>
+      <button class="btn pri" onclick="showForm('promise')">📅 Will pay by a date</button>
+      <button class="btn pri" onclick="showForm('arrangement')">🤝 Arrangement agreed</button>
+      <button class="btn pri" onclick="showForm('bank')">🏦 New bank details</button>
+      <button class="btn" onclick="showForm('callback')">🔁 Asked for a call back</button>
+      ${CALL.inbound ? '' : `<button class="btn" onclick="save('called — no answer')">No answer — try later</button>
+      <button class="btn" onclick="save('left message')">Left a message</button>`}
+      <button class="btn" onclick="showForm('hardship')">Hardship</button>
+      <button class="btn" onclick="showForm('dispute')">Disputes the debt</button>
+      <button class="btn" onclick="showForm('refuses')">Refuses to pay</button>
+      <button class="btn" onclick="showForm('spoke')">Spoke — something else</button>
+      <button class="btn" onclick="save('wrong number')">Wrong number</button>
+    </div>`}
+    <div id="form" style="margin-top:10px"></div>
+    <div id="saveErr"></div>`;
+}
+function showForm(kind){
+  const f = $('form'); $('saveErr').innerHTML = '';
+  const note = (ph, req) => `<label class="f">Note${req?' (needed)':''}</label><textarea id="fNote" rows="2" placeholder="${ph}"></textarea>`;
+  const tomorrow = new Date(Date.now()+86400000).toLocaleDateString('en-CA',{timeZone:'Australia/Brisbane'});
+  if (kind === 'card') {
+    f.innerHTML = `<div class="note green"><b>Take the payment now.</b> Type the amount, open Stripe's card page and key in the card as they read it out. The card number goes straight to Stripe — never write it down.</div>
+      <label class="f">Amount (AUD) — at least $10, no more than what they owe</label><input id="fAmt" type="number" min="10" step="0.01" value="${CALL.suggest}">
+      <button class="btn navy" style="width:100%;margin-top:8px" id="cardGo" onclick="openCard()">Open Stripe card page</button>
+      <div id="cardStep"></div>`;
+  } else if (kind === 'promise') {
+    f.innerHTML = `<label class="f">They will pay by</label><input id="fDate" type="date" value="${tomorrow}">
+      <label class="f">Amount</label><input id="fAmt" type="number" min="0" step="0.01" value="${CALL.suggest}">
+      ${note('e.g. pays Friday when wages come in')}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('spoke — promised to pay')">Save</button>`;
+  } else if (kind === 'arrangement') {
+    f.innerHTML = `<div class="note blue">Agree something they can afford (guideline s.14). After saving, send the "Confirm arrangement" letter — it must be confirmed in writing.</div>
+      <div class="grid2"><div><label class="f">Payment</label><input id="fAmt" type="number" min="0" step="0.01" value="${CALL.suggest}"></div>
+      <div><label class="f">First payment</label><input id="fDate" type="date" value="${tomorrow}"></div></div>
+      ${note('e.g. $40 a week by direct debit from Friday', true)}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('spoke — arrangement made')">Save</button>`;
+  } else if (kind === 'bank') {
+    f.innerHTML = `<div class="note amber"><b>While they're still on the phone:</b> put the new bank details straight into EziOnline (Australia) yourself.
+      <b>Don't type the bank account number here.</b></div>
+      ${note('e.g. new CommBank account, debits restart Thursday')}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('spoke — new bank details')">Saved in EziOnline — record it</button>`;
+  } else if (kind === 'callback') {
+    f.innerHTML = `<label class="f">When do they want the call?</label><input id="fDate" type="date" value="${tomorrow}">
+      ${note('e.g. after 5pm, partner pays the bills')}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('spoke — asked for a call back')">Save</button>`;
+  } else if (kind === 'note') {
+    f.innerHTML = `${note('What happened?', true)}<button class="btn navy" style="width:100%;margin-top:8px" onclick="save('note')">Save</button>`;
+  } else {
+    const map = { hardship:['spoke — hardship','What is happening for them? What did you agree?'], dispute:['spoke — disputes the debt','Exactly what do they say is wrong?'],
+                  refuses:['spoke — refuses to pay','What did they say?'], spoke:['spoke — other','What was said or agreed?'] };
+    const [out, ph] = map[kind];
+    f.innerHTML = `${note(ph, true)}
+      ${kind==='dispute' ? '<div class="note amber" style="margin-top:6px">A disputed debt stops letters of demand until it is sorted out. Find out what they say and check it.</div>' : ''}
+      ${kind==='hardship' ? '<div class="note amber" style="margin-top:6px">Give them the National Debt Helpline: <b>1800 007 007</b>. Agree only what they can afford.</div>' : ''}
+      <button class="btn navy" style="width:100%;margin-top:8px" onclick="save('${out}')">Save</button>`;
+  }
+  f.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+async function openCard(){
+  const amt = Number($('fAmt').value);
+  if (!(amt >= 10)) { $('cardStep').innerHTML = `<div class="err" style="margin-top:6px">Enter $10 or more.</div>`; return; }
+  const w = window.open('', '_blank');
+  const b = $('cardGo'); b.disabled = true; b.textContent = 'Opening…';
+  try {
+    const d = await callFn({ mode:'card', payer_id: SEL, amount: amt });
+    if (!d.ok || !d.url) throw new Error(d.error || 'No card page came back');
+    if (w && !w.closed) w.location.href = d.url; else window.open(d.url, '_blank');
+    CARD = { session: d.session_id, amount: d.amount };
+    $('cardStep').innerHTML = `<div class="note green" style="margin-top:8px">Stripe's page is open for <b>${money(d.amount)}</b>. Key in the card there.
+      When Stripe says it's paid, press the button below — the System checks with Stripe before recording it.</div>
+      <button class="btn big" onclick="confirmCard()">✓ Stripe says it's paid — check and record</button>
+      <button class="btn" style="width:100%;margin-top:6px" onclick="showForm('spoke')">The card was declined</button>`;
+  } catch(e) {
+    if (w && !w.closed) w.close();
+    $('cardStep').innerHTML = `<div class="note red" style="margin-top:8px">Couldn't open the card page: ${esc(e.message||e)}</div>`;
+  } finally { b.disabled = false; b.textContent = 'Open Stripe card page'; }
+}
+async function confirmCard(){
+  try {
+    const d = await callFn({ mode:'card_confirm', session_id: CARD.session });
+    if (!d.ok) throw new Error(d.error || 'Stripe would not say');
+    if (!d.paid) { $('cardStep').insertAdjacentHTML('beforeend', `<div class="note amber" style="margin-top:6px">Stripe says it is <b>not paid yet</b> (${esc(d.status||'')}). Wait for the page to finish, then press again.</div>`); return; }
+    await save('paid by card on the call', { amount: d.amount });
+  } catch(e) { showErr('Could not check the payment: ' + e.message); }
+}
+function showErr(m){ $('saveErr').innerHTML = `<div class="note red" style="margin-top:8px">${esc(m)}</div>`; }
+
+async function save(outcome, extra){
+  if (!CALL) return;
+  const v = id => ($(id) ? $(id).value.trim() : '');
+  let note = v('fNote'), next = null, amt = null;
+  if (['spoke — promised to pay','spoke — arrangement made','spoke — asked for a call back'].includes(outcome)) {
+    next = v('fDate'); if (!next) return showErr('Put in the date.');
+  }
+  if (['spoke — promised to pay','spoke — arrangement made'].includes(outcome)) amt = v('fAmt') ? Number(v('fAmt')) : null;
+  if (['spoke — hardship','spoke — disputes the debt','spoke — refuses to pay','spoke — other','spoke — arrangement made','note'].includes(outcome) && !note) return showErr('Add a note so the next person knows what was said.');
+  if (outcome === 'paid by card on the call') { amt = extra.amount; note = ('Card payment ' + money(extra.amount) + ' taken on the call (Stripe AU). ' + note).trim(); }
+  if (/\b\d{2,3}[- ]?\d{3}[- ]?\d{6,9}\b|\b(?:\d[ -]?){13,19}\b/.test(note)) return showErr('That looks like a bank account or card number — please take it out of the note.');
+  const channel = outcome === 'note' ? null : 'call';
+  try {
+    await auCall('note', { note: { payer_id: CALL.id, channel, outcome: outcome === 'note' ? 'note' : outcome, note: note || null, promised_amt: amt, next_action: next } });
+  } catch(e) { return showErr("Couldn't save: " + e.message); }
+  FLASH = { id: CALL.id, html: `✓ Saved: <b>${esc(outcome)}</b>.` + (outcome==='spoke — arrangement made' ? ' Now send the <b>Confirm arrangement</b> letter.' : '') };
+  CALL = null; CARD = null;
+  await load();
+}
+
+/* ---------- letters --------------------------------------------------------- */
+function letterForm(kind){
+  const r = ROWS.find(x => digits(x.payer_id) === SEL); if (!r) return;
+  const x = r._x;
+  const owe = Number(r.balance_owing||0);
+  const amt = kind === 'arrangement' ? (Number(r.next_payment_amt||0) || '') : Math.min(Number(r.failed_amt_60d||0) || Number(r.next_payment_amt||0) || 0, owe).toFixed(2);
+  const blurb = {
+    overdue: 'Tells them what is overdue and asks them to pay or call within 14 days. It is also the overdue notice the Privacy Act (s6Q) talks about.',
+    demand: 'The last letter before QCAT. Says that if it is not paid or arranged within 14 days, we will apply to QCAT for a minor debt claim. Only send it if we will.',
+    arrangement: 'Confirms in writing what was agreed (guideline s.14).'
+  }[kind];
+  $('letterArea').innerHTML = `<div class="note blue" style="margin-top:8px">${blurb}</div>
+    ${kind==='arrangement' ? `
+      <div class="grid2"><div><label class="f">Payment (AUD)</label><input id="lAmt" type="number" step="0.01" value="${amt}"></div>
+      <div><label class="f">How often</label><select id="lFreq"><option>a week</option><option>a fortnight</option><option>a month</option><option>one payment</option></select></div></div>
+      <div class="grid2"><div><label class="f">First payment</label><input id="lStart" type="date"></div>
+      <div><label class="f">Paid by</label><select id="lMethod"><option>direct debit</option><option>card over the phone</option><option>bank transfer</option></select></div></div>`
+    : `<label class="f">${kind==='demand'?'Amount demanded':'Overdue amount'} (AUD) — check it against EziOnline before sending</label><input id="lAmt" type="number" step="0.01" value="${amt}">
+       ${kind==='demand' ? `<label class="f">What it is for</label><select id="lBasis"><option value="overdue">The overdue payments</option>
+         <option value="balance" ${HIST && HIST.full_balance_allowed ? '' : 'disabled'}>The full balance${HIST && HIST.full_balance_allowed ? '' : ' (off until the Australian terms are checked)'}</option></select>` : ''}`}
+    ${!x.hasAddress ? '<div class="note amber" style="margin-top:8px">No street address on file — the letter can be emailed, but not posted, and QCAT will need one.</div>' : ''}
+    <div class="grid2" style="margin-top:8px">
+      <button class="btn" onclick="letterGo('${kind}','preview')">Preview</button>
+      <button class="btn navy" onclick="letterGo('${kind}','send')">Send${r.email?' by email':''} + print to post</button>
+    </div>
+    <div id="letterMsg"></div>`;
+}
+async function letterGo(kind, action){
+  const v = id => ($(id) ? $(id).value : '');
+  const body = { mode:'letter', payer_id: SEL, kind, action, amount: Number(v('lAmt')), basis: v('lBasis') || 'overdue' };
+  if (kind === 'arrangement') { body.frequency = v('lFreq'); body.start = v('lStart') ? new Date(v('lStart')+'T12:00:00').toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'}) : ''; body.method = v('lMethod'); }
+  if (action === 'send' && !confirm('Send this letter now? It will be emailed (if we have an email), logged as a contact, and opened for printing.')) return;
+  const w = window.open('', '_blank');
+  try {
+    const d = await callFn(body);
+    if (d.problems && d.problems.length) {
+      if (w && !w.closed) { if (d.html) { w.document.write(d.html); w.document.close(); } else w.close(); }
+      $('letterMsg').innerHTML = `<div class="note red" style="margin-top:8px"><b>Not sent:</b><br>${d.problems.map(esc).join('<br>')}</div>`;
+      return;
+    }
+    if (!d.ok) throw new Error(d.error || 'Refused');
+    if (w && !w.closed) { w.document.write(d.html); w.document.close(); if (action === 'send') setTimeout(() => { try { w.print(); } catch(e){} }, 400); }
+    if (action === 'send') { FLASH = { id: SEL, html: `✓ ${esc(d.outcome)} — ${d.emailed ? 'emailed and ' : ''}opened for printing. Post it today.` }; await load(); }
+    else $('letterMsg').innerHTML = `<div class="note green" style="margin-top:8px">Preview opened in a new tab.${d.email ? '' : ' No email on file — it would be posted only.'}</div>`;
+  } catch(e) {
+    if (w && !w.closed) w.close();
+    $('letterMsg').innerHTML = `<div class="note red" style="margin-top:8px">${esc(e.message)}</div>`;
+  }
+}
+
+/* ---------- QCAT ------------------------------------------------------------
+   Source: qcat.qld.gov.au — Form 3 "Application for minor civil dispute – minor debt",
+   up to $25,000 (excluding interest), debt from an agreement made within 6 years.
+   Lodge through QCase or at a Magistrates Court. Serve the sealed copy (post, personal
+   delivery, or a process server) within 90 days; Form 9 affidavit of service (JP
+   witnessed). Respondent has 28 days to respond (Form 7); if not, ask for a decision by
+   default (Form 6). QCAT does not enforce: file the order in the Magistrates Court.
+   Fees change every 1 July — the figures below are from 1 July 2026. */
+const QCAT_FEES = [[1000, 96.30], [10000, 164.30], [25000, 405.60]];
+const qcatFee = a => { for (const [lim, f] of QCAT_FEES) if (a <= lim) return f; return null; };
+const QCAT_STEPS = ['QCAT application lodged','QCAT application served','QCAT response received','QCAT decision by default applied for','QCAT hearing or mediation booked','QCAT order made','Enforcement started in the Magistrates Court','Paid after QCAT','Claim withdrawn'];
+function qcatStepForm(){
+  $('qcatArea').innerHTML = `<label class="f">Step</label><select id="qStep">${QCAT_STEPS.map(s=>`<option>${s}</option>`).join('')}</select>
+    <label class="f">Date it happened</label><input id="qDate" type="date" value="${qldToday()}">
+    <label class="f">Note (reference number, how it was served, hearing date…)</label><textarea id="qNote" rows="2"></textarea>
+    <button class="btn navy" style="width:100%;margin-top:8px" onclick="qcatStepSave()">Save step</button><div id="qMsg"></div>`;
+}
+async function qcatStepSave(){
+  const step = $('qStep').value, note = ($('qDate').value ? 'On ' + dShort($('qDate').value) + '. ' : '') + $('qNote').value.trim();
+  try { await auCall('note', { note: { payer_id: SEL, channel: 'qcat', outcome: step, note, next_action: null } }); }
+  catch(e) { $('qMsg').innerHTML = `<div class="note red">${esc(e.message)}</div>`; return; }
+  FLASH = { id: SEL, html: `✓ Recorded: <b>${esc(step)}</b>.` }; await load();
+}
+async function qcatPack(){
+  const r = ROWS.find(x => digits(x.payer_id) === SEL); if (!r) return;
+  const w = window.open('', '_blank');
+  let h = HIST;
+  try { if (!h) h = HIST = await callFn({ mode:'history', payer_id: SEL }); }
+  catch(e) { if (w) w.close(); alert('Could not load the account: ' + e.message); return; }
+  const c = h.client || {}, x = r._x, card = Number(h.card_paid||0);
+  const demandAmt = (() => { const m = /Amount \$([\d,]+\.\d\d)/.exec(String(x.demand && x.demand.note || '')); return m ? Number(m[1].replace(/,/g,'')) : null; })();
+  const owing = Math.max(Number(c.balance_owing||0) - card, 0);
+  const claim = demandAmt != null ? demandAmt : owing;
+  const fee = qcatFee(claim);
+  const street = [c.address1 || c.address1_provider].filter(Boolean).join('');
+  const addrLine = [street, c.city || c.suburb, c.state, c.postcode || c.postcode_provider].filter(Boolean).join(', ');
+  const fails = (h.payments||[]).filter(p => p.event_type === 'fail');
+  const paids = (h.payments||[]).filter(p => p.event_type === 'paid');
+  const letters = (h.notes||[]).filter(n => /overdue notice|letter of demand|arrangement confirmation/i.test(String(n.outcome||'')));
+  const contacts = (h.notes||[]).filter(n => ['call','text','email','visit','letter'].includes(n.channel));
+  const tc = v => String(v||'').toLowerCase().replace(/(^|[\s'-])\S/g, m => m.toUpperCase()).trim();
+  const raw = String(r.customer || '');
+  const nm = (c.first_name || c.last_name) ? (tc(c.first_name) + ' ' + tc(c.last_name)).trim()
+           : raw.includes(',') ? (tc(raw.split(',')[1]) + ' ' + tc(raw.split(',')[0])).trim() : tc(raw);
+  const checks = [
+    [!!street && !/^\s*(po box|p\.o\.|locked bag)/i.test(street), 'A street address for the respondent (not a PO box) — QCAT needs it to serve the application.'],
+    [claim > 0 && claim <= 25000, 'The claim is between $0 and $25,000 (minor debt limit).'],
+    [!(c.creation_date && Date.parse(c.creation_date) < Date.now() - 6*365.25*86400000), 'The agreement was made within the last 6 years.'],
+    [!!x.demand, 'A letter of demand was sent' + (x.demand ? ' on ' + dShort(x.demand.noted_at) : '') + '.'],
+    [!x.dispute, 'The customer has not disputed the debt (if they have, deal with it first — they will raise it at QCAT).'],
+  ];
+  const t = s => esc(s);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>QCAT pack — ${t(nm)}</title>
+  <style>body{font-family:Arial,Helvetica,sans-serif;color:#1b2433;font-size:11pt;line-height:1.45;max-width:780px;margin:24px auto;padding:0 16px}
+  h1{font-size:17pt;color:#0f2c57;margin:0 0 4px} h2{font-size:13pt;color:#0f2c57;margin:22px 0 6px;border-bottom:1px solid #d5dce6;padding-bottom:4px}
+  table{border-collapse:collapse;width:100%;font-size:10.5pt} td,th{border:1px solid #d5dce6;padding:5px 7px;text-align:left;vertical-align:top} th{background:#f3f6fa;width:34%}
+  .ok{color:#1c6b34;font-weight:700}.no{color:#b4342e;font-weight:700} .box{background:#f7f9fc;border:1px solid #c9d3e0;border-radius:6px;padding:10px 12px}
+  ol li{margin-bottom:4px} .muted{color:#64748b;font-size:9.5pt} @media print{.np{display:none}}</style></head><body>
+  <button class="np" onclick="print()" style="float:right;padding:8px 14px">Print</button>
+  <h1>QCAT minor debt claim — pack</h1>
+  <div class="muted">Prepared ${dShort(new Date().toISOString())} from the Simtec Australia system for account ${t(r.payer_id)}. For Form 3 — Application for minor civil dispute – minor debt.</div>
+
+  <h2>1. Before you lodge — checks</h2>
+  <table>${checks.map(([ok, s]) => `<tr><td style="width:40px" class="${ok?'ok':'no'}">${ok?'✓':'✗'}</td><td>${t(s)}</td></tr>`).join('')}</table>
+  ${checks.every(c=>c[0]) ? '' : '<p class="no">Fix the ✗ items before lodging.</p>'}
+
+  <h2>2. What goes on Form 3</h2>
+  <table>
+  <tr><th>Applicant</th><td>Simtec Therapeutic Pty Ltd · ABN 98 672 273 924<br>1/450 Sherwood Rd, Sherwood QLD 4075 · 07 4352 0420 · info@simtectp.com</td></tr>
+  <tr><th>Respondent</th><td>${t(nm)}<br>${t(addrLine || 'NO ADDRESS ON FILE')}<br>${t(phone(r.mobile))} ${t(r.email||'')}</td></tr>
+  <tr><th>Amount claimed</th><td><b>${money(claim)}</b> ${demandAmt != null ? '(the amount in the letter of demand)' : '(balance owing — no amount found in the letter of demand note; check it)'}</td></tr>
+  <tr><th>Filing fee</th><td>${fee ? money(fee) : 'over the minor debt limit'} <span class="muted">(QCAT fees from 1 July 2026 — check qcat.qld.gov.au before lodging)</span></td></tr>
+  <tr><th>The agreement</th><td>Written agreement to buy a Simtec mattress, paid by instalments. Agreement/contract reference ${t(c.contract_id || c.ezi_contract_ref || '—')}, made ${dShort(c.creation_date)}.
+     <span class="muted">(the date the direct debit was set up — check it against the signed order form)</span> Plan total ${money(c.contract_value)}; instalments of ${money(c.next_payment_amt || c.normal_payment)} ${t(c.billing_period||'')}; payments by ${t(c.provider==='paysmart'?'Paysmart':'Ezidebit')} direct debit. The mattress was delivered.</td></tr>
+  <tr><th>Description of the debt (suggested wording)</th><td>The respondent agreed in writing on ${dShort(c.creation_date)} to buy a mattress from the applicant for ${money(c.contract_value)}, payable by instalments.
+     The mattress was delivered. The respondent has paid ${money(Number(c.ezi_total_paid ?? c.paid ?? 0) + card)} and has not made the payments due since ${dShort(r.last_paid)}.
+     An overdue notice was sent on ${x.overdue ? dShort(x.overdue.noted_at) : '—'} and a letter of demand on ${x.demand ? dShort(x.demand.noted_at) : '—'}. ${money(claim)} remains unpaid.</td></tr>
+  <tr><th>Interest</th><td>Optional. If claimed, use the Queensland Courts interest calculator (no rate was agreed in the contract).</td></tr>
+  </table>
+
+  <h2>3. Account statement</h2>
+  <table>
+  <tr><th>Plan total</th><td>${money(c.contract_value)}</td></tr>
+  <tr><th>Paid through ${t(c.provider==='paysmart'?'Paysmart':'Ezidebit')}</th><td>${money(c.ezi_total_paid ?? c.paid)}</td></tr>
+  <tr><th>Paid by card on our calls</th><td>${money(card)}</td></tr>
+  <tr><th>Still owing</th><td><b>${money(owing)}</b></td></tr>
+  <tr><th>Failed payments on record</th><td>${fails.length ? fails.map(p => dShort(p.event_date) + ' ' + money(p.amount) + (p.reason ? ' (' + t(p.reason) + ')' : '')).join('<br>') : 'none recorded'}</td></tr>
+  <tr><th>Payments on record</th><td>${paids.length ? paids.slice(-15).map(p => dShort(p.event_date) + ' ' + money(p.amount)).join(' · ') : 'see the Ezidebit payer report'}</td></tr>
+  </table>
+  <p class="muted">Print the payer's full transaction history from EziOnline and attach it — it is the strongest evidence of what was paid and when.</p>
+
+  <h2>4. Letters and contact</h2>
+  <table><tr><th>Letters</th><td>${letters.length ? letters.map(n => dShort(n.noted_at) + ' — ' + t(n.outcome) + (n.note ? '<br><span class="muted">' + t(n.note) + '</span>' : '')).join('<br>') : 'none'}</td></tr>
+  <tr><th>Contacts logged</th><td>${contacts.length} (${contacts.slice(-6).map(n => dShort(n.noted_at) + ' ' + t(n.outcome||'')).join('; ')})</td></tr></table>
+
+  <h2>5. Attach</h2>
+  <ol><li>The signed order form / agreement (look in SharePoint: Shared Documents › _archive › _scanned documents).</li>
+  <li>The signed direct debit request (Ezidebit or Paysmart can supply it).</li>
+  <li>The delivery docket.</li>
+  <li>The EziOnline (or Paysmart) transaction history.</li>
+  <li>Copies of the overdue notice and the letter of demand (re-open them from the arrears desk with Preview).</li></ol>
+
+  <h2>6. Steps — record each one on the arrears desk ("Record a QCAT step")</h2>
+  <ol>
+  <li><b>Lodge</b> Form 3 online through QCase (qcat.qld.gov.au) or at a Magistrates Court, and pay the fee.</li>
+  <li><b>Serve</b> the sealed copy QCAT sends back on the respondent — by post to their address, by handing it to them, or through a process server — within 90 days. Note the date: their 28 days run from service.</li>
+  <li><b>Form 9</b> — affidavit of service, signed in front of a Justice of the Peace, filed with QCAT.</li>
+  <li><b>Wait 28 days</b> for their response (Form 7). Claims over $1,500 go to mediation first; $1,500 or less go straight to a hearing.</li>
+  <li><b>No response?</b> Apply for a decision by default on <b>Form 6</b>.</li>
+  <li><b>Order made but not paid?</b> QCAT does not enforce its own orders — file the order and an affidavit in the Magistrates Court (free; you have 6 years) and ask for an enforcement warrant or hearing.</li>
+  </ol>
+  <p class="muted">Collection costs can't be added to the claim in Queensland (Debt Collectors (Field Agents and Collection Agents) Act 2014 s27). QCAT may order the filing fee and interest. This pack is a guide, not legal advice.</p>
+  </body></html>`);
+  w.document.close();
+}
+
+/* ---------- the rotary's numbers -------------------------------------------- */
+async function loadNumbers(){
+  try {
+    const d = await callFn({ mode:'numbers_list' });
+    const nums = d.numbers || [];
+    $('numList').innerHTML = nums.length ? nums.map(n => `<div class="h">${esc(phone(n.number))} ${n.active?'':'<span class="chip grey">off</span>'} · used today ${n.used_today} · last ${n.last_used?dShort(n.last_used):'never'}</div>`).join('') : '<div class="note amber">No numbers yet — paste them in below.</div>';
+    $('numBox').value = nums.filter(n => n.active).map(n => phone(n.number)).join('\n');
+  } catch(e) { $('numList').innerHTML = `<div class="note red">${esc(e.message)}</div>`; }
+}
+async function saveNumbers(){
+  const numbers = $('numBox').value.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
+  $('numMsg').textContent = 'Saving…';
+  try { const d = await callFn({ mode:'numbers_save', numbers }); if (!d.ok) throw new Error(d.error);
+    $('numMsg').textContent = `✓ ${d.active} numbers in the rotary${d.switched_off ? ', ' + d.switched_off + ' switched off' : ''}.`; loadNumbers(); }
+  catch(e) { $('numMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+$('setBox').addEventListener('toggle', () => { if ($('setBox').open) loadNumbers(); });
+
+(async function start(){
+  await window.simtecClient();
+  if (window.SIMTEC_USER) $('who').textContent = window.SIMTEC_USER.full_name || window.SIMTEC_USER.email || '';
+  load();
+})();
+</script>
+</body>
+</html>

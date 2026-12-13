@@ -92,6 +92,7 @@ window.simtecClient = window.simtecClient || async function(){
 <body>
 <div class="aunav">
   <a href="home.html">&#8962; Home</a>
+  <a href="au-arrears-desk.html">Arrears desk</a>
   <a href="au-collections.html" class="on">Chase list</a>
   <a href="au-arrears.html">Daily payments</a>
   <a href="au-contracts-import.html">Contract import</a>
@@ -512,7 +513,10 @@ async function callNow(payer, btn){
     const d = await callFn({mode:'link', payer_id: payer});
     if(w) w.location = d.url; else location.href = d.url;
     PENDING = { payer, since: new Date(Date.now() - 60000).toISOString() };
-    say('Opened in GHL Australia — press the phone icon there. "Log a call" will open when you come back to this tab.');
+    /* 13 Dec 2026 — the rotary: au-call now picks the number to call from (a different one every call). */
+    const fromN = d.from_number ? String(d.from_number).replace(/^\+61/,'0').replace(/^(04\d{2})(\d{3})(\d{3})$/,'$1 $2 $3').replace(/^(0[2378])(\d{4})(\d{4})$/,'$1 $2 $3') : '';
+    say((fromN ? 'CALL FROM ' + fromN + ' — in GHL press the phone icon, then "Change" at the top of the dialer and pick ' + fromN + '. ' : 'Opened in GHL Australia — press the phone icon there. ')
+        + '"Log a call" will open when you come back to this tab.');
   }catch(e){
     if(w) w.close();
     alert((e.blocked ? 'Not allowed to call this customer now.\n\n' : 'Could not open the call.\n\n') + (e.message||e));

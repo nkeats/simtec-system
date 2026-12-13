@@ -414,7 +414,6 @@
         <div class="tnc-box" id="tncBox" onscroll="tncScrolled(this)">
           <h4 style="text-align:center;margin-bottom:2px">SIMTEC THERAPEUTIC</h4>
           <p style="text-align:center;font-weight:700;margin:0">Terms and Conditions of Sale</p>
-          <p style="text-align:center;font-style:italic;color:var(--muted);margin:2px 0 12px">Effective 21 August 2026</p>
 
           <!-- ⚠⚠ THESE TERMS MUST MATCH terms.pdf IN THE email-assets BUCKET.
                The customer reads this on screen and is emailed the PDF. If the two
@@ -498,7 +497,6 @@
           <template id="tncV12">
           <h4 style="text-align:center;margin-bottom:2px">SIMTEC THERAPEUTIC</h4>
           <p style="text-align:center;font-weight:700;margin:0">Terms and Conditions of Sale</p>
-          <p style="text-align:center;font-style:italic;color:var(--muted);margin:2px 0 12px"><span class="tncV12Date"></span></p>
 
           <p><b>1. General</b><br>These Terms and Conditions of Sale ("Agreement") govern the purchase of a Simtec Therapeutic mattress and any other goods on the order form ("Product") from Simtec Therapeutic Limited ("Company"). They bind the purchaser ("Customer") when the order form is signed.<br>
           (a) These Terms and Conditions are given to the Customer <b>before the order form is signed</b> and form part of the Agreement. A copy is left with the Customer at the time of sale.<br>
@@ -603,7 +601,6 @@
           <template id="tncV13">
           <h4 style="text-align:center;margin-bottom:2px">SIMTEC THERAPEUTIC</h4>
           <p style="text-align:center;font-weight:700;margin:0">Terms and Conditions of Sale</p>
-          <p style="text-align:center;font-style:italic;color:var(--muted);margin:2px 0 12px"><span class="tncDate"></span></p>
 
           <p><b>1. General</b><br>These Terms and Conditions of Sale ("Agreement") govern the purchase of a Simtec Therapeutic mattress and any other goods on the order form ("Product") from Simtec Therapeutic Limited ("Company"). They bind the purchaser ("Customer") when the order form is signed.<br>
           (a) These Terms and Conditions are given to the Customer <b>before the order form is signed</b> and form part of the Agreement. A copy is given to the Customer to keep, on paper or by email, at the time of sale.<br>
@@ -706,7 +703,6 @@
           <template id="tncV14">
           <h4 style="text-align:center;margin-bottom:2px">SIMTEC THERAPEUTIC</h4>
           <p style="text-align:center;font-weight:700;margin:0">Terms and Conditions of Sale</p>
-          <p style="text-align:center;font-style:italic;color:var(--muted);margin:2px 0 12px"><span class="tncDate"></span></p>
 
           <p><b>1. General</b><br>These Terms and Conditions of Sale ("Agreement") govern the purchase of a Simtec Therapeutic mattress and any other goods on the order form ("Product") from Simtec Therapeutic Limited ("Company"). They bind the purchaser ("Customer") when the order form is signed.<br>
           (a) These Terms and Conditions are given to the Customer <b>before the order form is signed</b> and form part of the Agreement. A copy is given to the Customer to keep, on paper or by email, at the time of sale.<br>
@@ -813,7 +809,6 @@
           <template id="tncV15">
           <h4 style="text-align:center;margin-bottom:2px">SIMTEC THERAPEUTIC</h4>
           <p style="text-align:center;font-weight:700;margin:0">Terms and Conditions of Sale</p>
-          <p style="text-align:center;font-style:italic;color:var(--muted);margin:2px 0 12px"><span class="tncDate"></span></p>
 
           <p><b>1. General</b><br>These Terms and Conditions of Sale ("Agreement") govern the purchase of a Simtec Therapeutic mattress and any other goods on the order form ("Product") from Simtec Therapeutic Limited ("Company"). They bind the purchaser ("Customer") when the order form is signed.<br>
           (a) These Terms and Conditions are given to the Customer <b>before the order form is signed</b> and form part of the Agreement. A copy is given to the Customer to keep, on paper or by email, at the time of sale.<br>
@@ -919,7 +914,6 @@
           <template id="tncV16">
           <h4 style="text-align:center;margin-bottom:2px">SIMTEC THERAPEUTIC</h4>
           <p style="text-align:center;font-weight:700;margin:0">Terms and Conditions of Sale</p>
-          <p style="text-align:center;font-style:italic;color:var(--muted);margin:2px 0 12px"><span class="tncDate"></span></p>
 
           <p><b>1. General</b><br>These Terms and Conditions of Sale ("Agreement") govern the purchase of a Simtec Therapeutic mattress and any other goods on the order form ("Product") from Simtec Therapeutic Limited ("Company"). They bind the purchaser ("Customer") when the order form is signed.<br>
           (a) These Terms and Conditions are given to the Customer <b>before the order form is signed</b> and form part of the Agreement. A copy is given to the Customer to keep, on paper or by email, at the time of sale.<br>
@@ -5177,12 +5171,8 @@ function finApplyTerms(){
   const box = finEl('tncBox'), tpl = finEl(TPL);
   if (!box || !tpl) return;
   box.innerHTML = tpl.innerHTML;
-  /* 13 Dec: the customer never sees a version number — only the date the terms took effect.
+  /* 13 Dec: [stated] Nigel — no date and no version number on the terms the customer sees.
      The version is still recorded on the order (terms_version) for our own records. */
-  const effTxt = (() => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(FIN.termsDate || ''); if (!m) return FIN.termsDate ? 'Effective ' + FIN.termsDate : '';
-    const mon = ['January','February','March','April','May','June','July','August','September','October','November','December'][+m[2]-1];
-    return 'Effective ' + (+m[3]) + ' ' + mon + ' ' + m[1]; })();
-  box.querySelectorAll('.tncV12Date, .tncDate').forEach(el => { el.textContent = effTxt; });
   box.scrollTop = 0;
   S.termsShown = FIN.terms;
 }
