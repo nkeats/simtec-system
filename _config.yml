@@ -1,0 +1,7 @@
+# 13 Dec 2026 — keep the backend source OFF the public website.
+# GitHub Pages publishes every file in this repo at app.simtectp.com unless it is
+# excluded here. The supabase folder is the backup copy of the server functions:
+# it belongs in the repo, not on the website.
+exclude:
+  - supabase
+  - CLAUDE.md
