@@ -74,6 +74,17 @@
   .task .l{font-size:12.5px;font-weight:700;color:var(--ink);margin-top:7px}
   .task .s{font-size:11.5px;color:var(--sub);margin-top:3px;min-height:15px;line-height:1.35}
   .task.hot{border-top-color:var(--red)} .task.hot .n{color:var(--red)}
+  /* paper orders waiting — the highlighted strip (13 Dec) */
+  .paperStrip{display:flex;gap:12px;align-items:center;margin:0 0 18px;padding:13px 16px;border-radius:10px;
+    background:#fff4d6;border:2px solid var(--gold);color:var(--navy);text-decoration:none;font-size:14px;line-height:1.4;
+    box-shadow:0 2px 8px rgba(198,161,91,.25)}
+  .paperStrip[hidden]{display:none}
+  .paperStrip .ic{font-size:22px;flex:none}
+  .paperStrip .tx{flex:1;min-width:0}
+  .paperStrip .tx small{display:block;color:#6b5a33;font-size:12.5px;margin-top:2px}
+  .paperStrip .go{flex:none;font-weight:700;color:var(--navy);white-space:nowrap}
+  .paperStrip:hover{background:#ffedbd}
+  .paperStrip.err{background:#fdf3e6;border-color:var(--amber)}
   .task.clear{border-top-color:#b9dcc4;box-shadow:none;background:#fbfdfc} .task.clear .n{color:var(--green)}
   .task.err .n{color:var(--amber)}
   .sec-h .cnt{background:var(--redbg);color:var(--red);border-radius:20px;padding:1px 9px;font-size:11px;letter-spacing:0}
@@ -224,6 +235,10 @@
            Removed: the two arrears tables (the Arrears desk does that job now) and
            the "Quick access" tiles (every one of them is in the menu on the left).
       =================================================================== -->
+
+      <!-- 13 Dec 2026 — [stated] Nigel: "i want a highlighted strip" for paper orders.
+           Shows only while a QR paper upload is waiting to be called and entered. -->
+      <a id="paperStrip" class="paperStrip" href="confirmation.html#paperOrders" hidden></a>
 
       <div class="sec-h">Today's work</div>
       <div class="todo">
@@ -745,7 +760,38 @@ async function loadConf(){
   }catch(e){ setTask("tConf", null, "couldn't count them — open the page"); }
 }
 loadConf();
-setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); } }, 120000);
+setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); loadPaperStrip(); } }, 120000);
+
+/* 13 Dec 2026: the highlighted strip — paper orders waiting to be called and entered.
+   Same list as the Confirmation page (v_paper_orders_to_enter). If it cannot be read it
+   SAYS so rather than vanishing, because an empty strip looks exactly like "none waiting". */
+async function loadPaperStrip(){
+  const el=document.getElementById("paperStrip"); if(!el) return;
+  const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  try{
+    const {data,error}=await sb.from("v_paper_orders_to_enter")
+      .select("submission_id,submitted_at,first_name,last_name,name,consultant_name,extracted").order("submitted_at").limit(200);
+    if(error) throw error;
+    const rows=data||[];
+    if(!rows.length){ el.hidden=true; return; }
+    const ago=t=>{ const h=(Date.now()-new Date(t).getTime())/36e5;
+      return h<1 ? Math.max(1,Math.round(h*60))+" min" : h<48 ? Math.round(h)+" hours" : Math.round(h/24)+" days"; };
+    // the name read off the signed form beats what was typed into the QR form (a consultant once typed their own)
+    const who=r=>{ const x=r.extracted||{}; const read=[x.first_name,x.last_name].filter(Boolean).join(" ");
+      const cons=r.consultant_name||x.consultant_written||"";
+      return esc(read||[r.first_name,r.last_name].filter(Boolean).join(" ")||r.name||"name not given")+(cons?" ("+esc(cons)+")":""); };
+    const names=rows.slice(0,3).map(who).join(", ")+(rows.length>3?" and "+(rows.length-3)+" more":"");
+    el.classList.remove("err");
+    el.innerHTML='<span class="ic">📄</span><span class="tx"><b>'+rows.length+' paper order'+(rows.length>1?'s':'')+' to call and enter</b>'
+      +'<small>'+names+' · oldest uploaded '+ago(rows[0].submitted_at)+' ago</small></span><span class="go">Open →</span>';
+    el.hidden=false;
+  }catch(e){
+    el.classList.add("err");
+    el.innerHTML='<span class="ic">⚠</span><span class="tx"><b>Couldn\'t check for paper orders</b><small>Open the Confirmation page to see them.</small></span><span class="go">Open →</span>';
+    el.hidden=false;
+  }
+}
+loadPaperStrip();
 </script>
 </body>
 </html>
