@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simtec — Add Customer / Sale</title>
-<!-- SIMTEC_BUILD: add-customer 2026-12-12-02 (+ paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order) -->
+<!-- SIMTEC_BUILD: add-customer 2026-12-13-01 (+ paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
 <style>
@@ -950,7 +950,15 @@ function prefillPaper(){
   put("first", first || ex.first_name); put("last", last || ex.last_name);
   put("mobile", d.phone || ex.mobile);
   if(!d.staffEmailOf) put("email", d.email || ex.email); else put("email", ex.email);
-  put("consultant", d.consultant_name || ex.consultant);
+  put("consultant", d.consultant_name);
+  // the form's own "Sleep Consultant Name" (13 Dec): filled only when it matches ONE active consultant
+  if(!$("consultant").value && ex.consultant_written) CONS_READY.then(()=>{
+    const w = normName(ex.consultant_written); if(w.length < 3 || $("consultant").value) return;
+    const hits = CONSULTANT_NAMES.filter(n => normName(n)===w || normName(n.split(/\s+/)[0])===w || (w.length>=4 && normName(n).indexOf(w)===0));
+    const el = $("consultant");
+    if(hits.length===1){ el.value = hits[0]; el.classList.add("ai"); el.addEventListener("input", ()=>el.classList.remove("ai"), {once:true}); }
+    else { const box=$("pvAi"); if(box && box.style.display!=="none") box.insertAdjacentHTML("beforeend", "<br><b>Consultant:</b> the form says “"+esc(ex.consultant_written)+"” — pick who that is."); }
+  });
   $("orderDate").value = nzDateOf(d.submitted_at);          // the day of the sale, never the day it is keyed in
   $("mobile").dispatchEvent(new Event("input"));            // runs the number check and the existing-customer check
   prefillFromRead();
@@ -999,7 +1007,7 @@ window.addEventListener("resize", ()=>{ if(PAPER) pvDraw(); });
 // init
 $("orderDate").value = localISO(new Date());
 $("orderDate").max = localISO(new Date());   // the date picker won't offer future days
-loadConsultants();
+const CONS_READY = loadConsultants();
 loadPrices();
 loadRecent();
 loadPaper();
