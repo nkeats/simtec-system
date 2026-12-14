@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-12-12-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-15-01";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="auth.js?v=4" data-roles="admin,manager,office"></script>
 <script src="live.js?v=6" defer></script>
@@ -86,6 +86,19 @@ function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMont
   .claimbar.taken{background:#fdf3e0;color:#8a6d2f}
   .claimbar a{color:inherit}
   .ocard.dim{opacity:.62}
+  /* 15 Dec 2026: the paper order form photos, docked on the right during the call */
+  #photoDock{display:none;position:fixed;top:0;right:0;bottom:0;width:46vw;max-width:900px;min-width:340px;background:#1b2333;color:#fff;z-index:40;box-shadow:-4px 0 18px rgba(0,0,0,.25);flex-direction:column}
+  body.photosOpen #photoDock{display:flex}
+  body.photosOpen .wrap{margin-left:16px;margin-right:calc(min(46vw,900px) + 16px);max-width:none}
+  @media(max-width:900px){ body.photosOpen .wrap{margin-right:16px} #photoDock{width:100vw;max-width:none} }
+  #photoDock .pdHead{padding:10px 12px;border-bottom:1px solid #2e3a52;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  #photoDock .pdHead b{font-size:14px;flex:1;min-width:160px}
+  #photoDock button,#photoDock a.pdBtn{background:#2e3a52;color:#fff;border:1px solid #45526d;border-radius:7px;padding:6px 10px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+  #photoDock button.on{background:var(--gold);color:var(--navy);border-color:var(--gold)}
+  #photoDock .pdStage{flex:1;overflow:auto;background:#0f1522;padding:8px;text-align:center}
+  #photoDock .pdStage img{display:inline-block;max-width:none;transform-origin:center center}
+  #photoDock .pdNote{color:#f3c7c3;font-size:13.5px;padding:24px 14px;text-align:left}
+  .btn2.photos{background:#fff;color:#123c8a;border-color:#9fb3da}
 </style>
 </head>
 <body>
@@ -99,6 +112,18 @@ function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMont
     <div id="missedCalls"></div>
     <div id="unfinishedOrders"></div>
     <div id="list"><div class="state">Loading orders…</div></div>
+  </div>
+  <div id="photoDock" aria-label="Paper order form photos">
+    <div class="pdHead"><b id="pdTitle">Order form photos</b>
+      <button type="button" onclick="pdZoom(-1)" title="Smaller">−</button>
+      <button type="button" onclick="pdZoom(1)" title="Bigger">+</button>
+      <button type="button" onclick="pdZoom(0)" title="Fit to the panel">Fit</button>
+      <button type="button" onclick="pdRotate(90)" title="Turn the photo">⟳ Turn</button>
+      <a class="pdBtn" id="pdOpen" target="_blank" rel="noopener">Full size ↗</a>
+      <button type="button" onclick="closePhotos()" title="Close the photos">✕ Close</button>
+      <div id="pdPages" style="width:100%;display:flex;gap:6px;flex-wrap:wrap"></div>
+    </div>
+    <div class="pdStage" id="pdStage"></div>
   </div>
 
 <script>
@@ -181,7 +206,7 @@ function finishingFlag(o){
 const PAYLBL={weekly_dd:'Weekly direct debit',fortnightly_dd:'Fortnightly direct debit',deposit_50:'50% deposit',pay_in_full:'Paid in full',cash:'Cash'};
 let TAB='pending';
 let APPS={};
-let ORDERS=[], CONF={}, PAPER_AT={};
+let ORDERS=[], CONF={}, PAPER_AT={}, PAPER_PH={}, PAPER_ROWS={};
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
 function money(n){return n==null?'—':'$'+Number(n).toLocaleString('en-NZ',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -338,6 +363,7 @@ async function loadPaperOrders(){
   if(error){ reportClientError('load the paper orders waiting to be entered', error);
     box.innerHTML='<div class="flag"><span class="ic">⚠</span><div><b>Could not load the paper orders waiting to be entered.</b>'+esc(error.message||String(error))+' — check GHL for new QR uploads.</div></div>'; return; }
   const rows = data || [];
+  PAPER_ROWS = {}; rows.forEach(u => { PAPER_ROWS[u.submission_id] = u; });
   if(!rows.length){ box.innerHTML=''; return; }
   const age = m => m < 120 ? Math.round(m)+' min' : (m < 2880 ? Math.round(m/60)+' hours' : Math.round(m/1440)+' days');
   const when = ts => new Date(ts).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',hour:'numeric',minute:'2-digit'});
@@ -358,6 +384,7 @@ async function loadPaperOrders(){
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <a class="btn2" style="text-decoration:none;font-weight:800" href="add-customer.html?paper=${encodeURIComponent(u.submission_id)}">Enter the order →</a>
+        ${ph?`<button type="button" class="btn2 photos" onclick="showPaperPhotos('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">\u{1F4F7} See the form</button>`:''}
         ${call}
         <button type="button" class="btn2" onclick="paperDismiss('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">Not a sale</button>
       </div>
@@ -369,6 +396,69 @@ async function loadPaperOrders(){
         <div style="font-size:12.5px;color:#64728a">Uploaded through the QR form. Ring the customer from GHL straight away if you like (it is recorded), and enter the order — the photos show beside it. Once entered it moves to the list below for the checklist and Accept.</div>
       </div>${rows.map(row).join('')}</div>`;
 }
+/* ---------------- 15 Dec 2026: the order form photos beside the call ----------------
+   [stated] Nigel: "when paper orders are uploaded, I want to be able to have the pictures of
+   the order in front of me when making the confirmation call". The QR upload's photos open in
+   a panel docked on the right; the order card, checklist and notes stay on the left, so both
+   are on screen while talking. It opens by itself when "Call in GHL" is pressed on a paper
+   order. Works for uploads not yet entered (top list) and for entered orders ("To confirm").
+   The photos are GHL's own file links, the same ones Add Customer shows. */
+let PD = { photos:[], i:0, zoom:1, rot:0 }, PD_FIT = null;
+/* The call-back / new-order strips (live.js) sit across the top and the sound bar across the
+   bottom, both above everything. The panel sits between them so its buttons are never hidden. */
+function pdFit(){
+  const dock = document.getElementById('photoDock'); if(!dock) return;
+  const top = document.getElementById('simtecStrips'), bot = document.getElementById('sndBar');
+  dock.style.top = (top ? Math.ceil(top.getBoundingClientRect().height) : 0) + 'px';
+  dock.style.bottom = (bot ? Math.ceil(bot.getBoundingClientRect().height) : 0) + 'px';
+}
+function openPhotos(title, photos){
+  PD = { photos: photos||[], i:0, zoom:1, rot:0 };
+  document.getElementById('pdTitle').textContent = title;
+  document.getElementById('pdPages').innerHTML = PD.photos.map((p,i)=>'<button type="button" data-i="'+i+'" onclick="pdShow('+i+')">Photo '+(i+1)+'</button>').join('');
+  document.body.classList.add('photosOpen');
+  pdFit(); if(!PD_FIT) PD_FIT = setInterval(pdFit, 1000);
+  if(PD.photos.length) pdShow(0);
+  else document.getElementById('pdStage').innerHTML = '<div class="pdNote">No photos came with this upload. Open the customer in GHL to see what was sent.</div>';
+}
+window.showOrderPhotos = function(id){
+  const o = ORDERS.find(x=>x.id===id) || {};
+  openPhotos('Order form — '+fullName(o), PAPER_PH[id]||[]);
+};
+window.showPaperPhotos = function(sid){
+  const u = PAPER_ROWS[sid]; if(!u) return;
+  const nm = [u.first_name,u.last_name].filter(Boolean).join(' ') || (u.name||'').trim() || 'no name given';
+  openPhotos('Order form — '+nm, u.photos||[]);
+};
+window.closePhotos = function(){ document.body.classList.remove('photosOpen'); document.getElementById('pdStage').innerHTML='';
+  if(PD_FIT){ clearInterval(PD_FIT); PD_FIT = null; } };
+window.pdShow = function(i){
+  const p = PD.photos[i]; if(!p) return;
+  PD.i = i; PD.zoom = 1; PD.rot = 0;
+  document.querySelectorAll('#pdPages button').forEach(b=>b.classList.toggle('on', Number(b.dataset.i)===i));
+  document.getElementById('pdOpen').href = p.url;
+  const st = document.getElementById('pdStage'); st.innerHTML = '';
+  const img = new Image(); img.alt = 'Order form photo '+(i+1);
+  img.onload = () => pdDraw();
+  img.onerror = () => { st.innerHTML = '<div class="pdNote">This photo can\'t be shown here (it may be an iPhone HEIC photo, or GHL refused it). Use <b>Full size ↗</b> to open it.</div>'; };
+  img.src = p.url; st.appendChild(img);
+};
+function pdDraw(){
+  const st = document.getElementById('pdStage'), img = st.querySelector('img'); if(!img || !img.naturalWidth) return;
+  const side = (PD.rot % 180) !== 0;
+  const fitW = st.clientWidth - 20;
+  const w = Math.round(fitW * PD.zoom * (side ? img.naturalWidth/img.naturalHeight : 1));
+  img.style.width = w + 'px';
+  /* a turned photo needs room for its new height, or the top gets cut off */
+  const h = w * img.naturalHeight / img.naturalWidth;
+  const d = side ? (w - h) / 2 : 0;   /* turned: it looks d taller and d narrower on each side */
+  img.style.margin = d ? (d+'px '+(-d)+'px') : '0';
+  img.style.transform = 'rotate('+PD.rot+'deg)';
+}
+window.pdZoom = function(dir){ PD.zoom = dir===0 ? 1 : Math.min(5, Math.max(0.4, PD.zoom * (dir>0 ? 1.3 : 1/1.3))); pdDraw(); };
+window.pdRotate = function(deg){ PD.rot = (PD.rot + deg) % 360; pdDraw(); };
+window.addEventListener('resize', ()=>{ if(document.body.classList.contains('photosOpen')) pdDraw(); });
+
 window.paperDismiss = async function(sid){
   const why = prompt('Why is this upload not a sale? (e.g. "uploaded twice", "re-uploaded with the customer\'s details", "customer cancelled at the door")');
   if(why===null) return;
@@ -406,10 +496,11 @@ async function loadAll(){
       const {data:cs}=await sb.from('sim_order_confirmations').select('*').in('order_id',ids.slice(i,i+200));
       (cs||[]).forEach(c=>CONF[c.order_id]=c);
     }
-    PAPER_AT={};
+    PAPER_AT={}; PAPER_PH={};
     for(let i=0;i<ids.length;i+=200){
-      const {data:pu}=await sb.from('paper_order_uploads').select('order_id,submitted_at').in('order_id',ids.slice(i,i+200));
-      (pu||[]).forEach(u=>{ if(!PAPER_AT[u.order_id] || u.submitted_at<PAPER_AT[u.order_id]) PAPER_AT[u.order_id]=u.submitted_at; });
+      const {data:pu}=await sb.from('paper_order_uploads').select('order_id,submitted_at,photos').in('order_id',ids.slice(i,i+200)).order('submitted_at');
+      (pu||[]).forEach(u=>{ if(!PAPER_AT[u.order_id] || u.submitted_at<PAPER_AT[u.order_id]) PAPER_AT[u.order_id]=u.submitted_at;
+        if(Array.isArray(u.photos)&&u.photos.length) PAPER_PH[u.order_id]=(PAPER_PH[u.order_id]||[]).concat(u.photos); });
     }
     render();
   }catch(err){
@@ -745,10 +836,12 @@ async function ghlFn(body, raw){
 function ghlCallBar(id){
   return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;background:#eef3fb;border:1px solid #c9d6ee;border-radius:10px">'
     +'<button type="button" class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800" onclick="openGhl(\''+id+'\')">\u{1F4DE} Call in GHL — recorded</button>'
+    +((PAPER_PH[id]||[]).length?'<button type="button" class="btn2 photos" onclick="showOrderPhotos(\''+id+'\')">\u{1F4F7} See the order form ('+PAPER_PH[id].length+' photo'+(PAPER_PH[id].length==1?'':'s')+')</button>':'')
     +'<span style="font-size:12.5px;color:#3d4a5c">Make the call from GHL (computer or the LeadConnector app). <b>Never from your own phone</b> — that call is not recorded and Accept will not go through.</span>'
     +'<span id="ghlm_'+id+'" style="font-size:12.5px;width:100%"></span></div>';
 }
 window.openGhl = async function(id){
+  if((PAPER_PH[id]||[]).length && !document.body.classList.contains('photosOpen')) showOrderPhotos(id);   /* 15 Dec: the form is in front of you for the call */
   const m=document.getElementById('ghlm_'+id);
   const w=window.open('about:blank','simtecghl');   /* opened now, so the browser does not block it */
   if(m){ m.style.color='#3d4a5c'; m.textContent='Opening the customer in GHL…'; }
