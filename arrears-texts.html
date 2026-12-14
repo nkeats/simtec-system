@@ -303,7 +303,7 @@ function render(){
       <td class="py-2 pr-2"><input type="checkbox" class="sendchk" data-i="${i}" checked onchange="updateCount()" style="width:16px;height:16px;accent-color:#c9a84c"></td>
       <td class="py-2 pr-3 font-medium">${esc(r.name)}</td>
       <td class="py-2 pr-3 text-slate-300">${esc(r.mobile)}</td>
-      ${day>1?`<td class="py-2 k">${r.last_sent_at?auDate(String(r.last_sent_at).slice(0,10)):'—'}</td>`:''}</tr>`).join('');
+      ${day>1?`<td class="py-2 k">${r.last_sent_at?new Date(r.last_sent_at).toLocaleDateString('en-NZ',{day:'2-digit',month:'2-digit',year:'numeric'}):'—'}</td>`:''}</tr>`).join('');
     html+=`</tbody></table><button class="btn gold mt-4" id="sendBtn" onclick="sendDay()">Send texts</button>`;
   }else{
     html+=`<div class="k">Nobody on the Day ${day} list right now.</div>`;
