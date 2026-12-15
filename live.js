@@ -20,6 +20,21 @@
 (function () {
   "use strict";
 
+  /* 15 Dec 2026 — CONFIRM-ONLY PAGES. [stated] Nigel, about Cherelee on the
+     Australian pages: "when the banners appear, Cherelee cant see her screen
+     fully" — "probably the only ones she needs to see are confirmation call
+     needed". A page that loads this file with data-strips="confirm" shows ONLY
+     the confirmation-call banners (green new order, teal paper order, blue
+     waiting for a call), each squeezed to ONE line, and never the amber
+     sales-in-progress or purple call-back strips. Every other page is
+     unchanged. */
+  var ME_TAG = document.currentScript;
+  var CONFIRM_ONLY = !!(ME_TAG && ME_TAG.getAttribute("data-strips") === "confirm");
+  function oneLine(rows, nameOf) {
+    var names = rows.slice(0, 2).map(function (o) { return "<b>" + esc(nameOf(o)) + "</b>"; }).join(", ");
+    return names + (rows.length > 2 ? " and " + (rows.length - 2) + " more" : "");
+  }
+
   // The tables whose changes affect what any screen displays.
   var TABLES = [
     "sim_orders",       // cancel, reinstate, schedule, contract value, delivery
@@ -345,6 +360,7 @@
              s.label + " · " + ipAge(s.mins);
     });
     if (rows.length > 4) lines.push("and " + (rows.length - 4) + " more");
+    if (CONFIRM_ONLY) lines = [oneLine(rows, ipName)];
     var head = rows.length === 1 ? "Confirmation call needed" : rows.length + " confirmation calls needed";
     el.innerHTML =
       '<button type="button" id="simtecAwaitingX" style="' + ctl + 'background:transparent;border:1px solid #fff;color:#fff;' +
@@ -425,6 +441,7 @@
              (u.existing_order_id ? " · <i>looks already entered — link it on the Confirmation page</i>" : "");
     });
     if (rows.length > 4) lines.push("and " + (rows.length - 4) + " more");
+    if (CONFIRM_ONLY) lines = [oneLine(rows, ppName)];
     var head = rows.length === 1 ? "\uD83D\uDCC4 Paper order in — confirmation call needed"
                                  : "\uD83D\uDCC4 " + rows.length + " paper orders in — confirmation calls needed";
     el.innerHTML =
@@ -524,6 +541,7 @@
     });
   }
   function refreshCallbacks() {
+    if (CONFIRM_ONLY) return;   // 15 Dec: not on confirm-only pages
     var sb = IP.client;
     if (!sb || CB.failed) return;
     sb.from("v_reminders_due").select("id, customer_id, customer_name, mobile, title, detail, due_date, due_time, status")
@@ -544,6 +562,7 @@
   }
 
   function refreshInProgress() {
+    if (CONFIRM_ONLY) return;   // 15 Dec: not on confirm-only pages
     var sb = IP.client;
     if (!sb || IP.failed) return;
     sb.from("sim_orders")
