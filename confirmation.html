@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-12-15-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-15-02";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="auth.js?v=4" data-roles="admin,manager,office"></script>
 <script src="live.js?v=6" defer></script>
@@ -110,6 +110,7 @@ function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMont
     <div class="tabs" id="tabs"></div>
     <div id="paperOrders"></div>
     <div id="missedCalls"></div>
+    <div id="customerEmails"></div>
     <div id="unfinishedOrders"></div>
     <div id="list"><div class="state">Loading orders…</div></div>
   </div>
@@ -339,6 +340,54 @@ async function loadMissedCalls(){
     </div>`;
 }
 
+/* ---------------- 15 Dec 2026: customer emails to answer ----------------
+   [stated] Nigel: "what happens to emails sent into GHL, do we get notified in any way" ->
+   "yes pass the email across, send it to Lesina and Ellie the same way AI answered calls get
+   sent". Every customer email that arrives in GHL is copied here by ghl-email-inbox (every 2
+   minutes) and emailed to the office. It stays on this list until someone ticks it Done. */
+async function loadCustomerEmails(){
+  const box = document.getElementById('customerEmails');
+  if(!box) return;
+  const { data, error } = await sb.from('v_customer_emails_open').select('*').order('received_at',{ascending:true}).limit(100);
+  if(error){ reportClientError('load the customer emails to answer', error);
+    box.innerHTML='<div class="flag"><span class="ic">\u26A0</span><div><b>Could not load the customer emails to answer.</b>'+esc(error.message||String(error))+' \u2014 check GHL Conversations for new emails.</div></div>'; return; }
+  const rows = data || [];
+  if(!rows.length){ box.innerHTML=''; return; }
+  const when = ts => new Date(ts).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+  const toWho = a => String(a||'').replace(/@mg\.simtectp\.com/gi,'@simtectp.com');
+  const row = e => {
+    const who = e.customer_name || e.from_name || e.from_email || 'Unknown sender';
+    const old = e.hours_ago > 24;
+    const ghl = e.ghl_conversation_id ? `https://app.gohighlevel.com/v2/location/${GHL_NZ_LOC}/conversations/conversations/${encodeURIComponent(e.ghl_conversation_id)}` : '';
+    const msg = String(e.message||'');
+    const short = msg.length > 260 ? msg.slice(0,260)+'\u2026' : msg;
+    return `<div style="border-top:1px solid #eef1f5;padding:11px 2px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px">
+        <div style="font-weight:800;color:#111f3d">${esc(who)} ${e.customer_id?'':'<span style="font-weight:600;font-size:11.5px;color:#8a6d1a;background:#fff5e0;border-radius:10px;padding:1px 8px;margin-left:4px">not matched to a customer</span>'}</div>
+        <div style="font-size:12.5px;color:${old?'#b4342e':'#64728a'}">${esc(when(e.received_at))}${old?' \u00B7 over a day ago':''} \u00B7 to ${esc(toWho(e.to_address))}${e.subject?' \u00B7 \u201C'+esc(e.subject)+'\u201D':''}</div>
+        <div style="white-space:pre-wrap;font-size:13.5px;margin-top:6px;border-left:3px solid #c6a15b;padding:4px 10px;background:#fbf8f1">${esc(short)}${msg.length>260?` <a href="#" onclick="this.parentNode.textContent=decodeURIComponent('${encodeURIComponent(msg).replace(/'/g,'%27')}');return false">show all</a>`:''}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${ghl?`<a class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800;text-decoration:none" target="simtecghl" rel="noopener" href="${ghl}">Reply in GHL</a>`:''}
+        ${e.customer_id?`<a class="btn2" style="text-decoration:none" href="customer-detail.html?cust=${encodeURIComponent(e.customer_id)}">Open customer</a>`:''}
+        <button type="button" class="btn2" style="background:#1c6b34;color:#fff;border-color:#1c6b34;font-weight:800" onclick="emailDone('${String(e.id).replace(/[^0-9a-f-]/g,'')}')">\u2713 Done</button>
+      </div>
+    </div>`;
+  };
+  box.innerHTML = `<div style="background:#fff;border:1px solid #e3d3ad;border-left:5px solid #c6a15b;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+        <div style="font-size:16px;font-weight:800;color:#8a5a12">\u2709\uFE0F ${rows.length} customer email${rows.length==1?'':'s'} to answer</div>
+        <div style="font-size:12.5px;color:#64728a">Emails customers sent into GHL (oldest first). Reply in GHL so it stays with their conversation, then tick Done.</div>
+      </div>${rows.map(row).join('')}</div>`;
+}
+window.emailDone = async function(id){
+  const note = prompt('Done \u2014 anything to note? (optional, e.g. "replied", "payment postponed to 22 Dec")');
+  if(note===null) return;
+  const { data, error } = await sb.rpc('customer_email_done', { p_id:id, p_note:note });
+  if(error || (data && data.ok===false)){ reportClientError('tick off a customer email', error||data.error, id); alert('Could not tick it off: '+((error&&error.message)||(data&&data.error)||'')); }
+  loadCustomerEmails();
+};
+
 async function markCalled(id){
   const { data, error } = await sb.rpc('missed_call_returned', { p_id:id, p_outcome:'spoke' });
   if(error){ reportClientError('mark a missed call as returned', error); return showErr(error.message); }
@@ -381,9 +430,11 @@ async function loadPaperOrders(){
           · uploaded ${esc(when(u.submitted_at))} (${age(u.minutes_ago)} ago) · ${ph} photo${ph==1?'':'s'}</div>
         <div style="font-size:13px;margin-top:3px">${u.phone?'<b>'+esc(u.phone)+'</b>':'<span style="color:#64728a">no mobile on the upload</span>'}${u.email && !staff?' · '+esc(u.email):''}</div>
         ${staff?`<div style="margin-top:6px;font-size:12.5px;color:#a02020;background:#fdecec;border:1px solid #f2bdbd;border-radius:8px;padding:7px 9px"><b>Uploaded with ${esc(staff)}'s own email, not the customer's.</b> The customer was NOT sent their form and terms, and the GHL contact is ${esc(staff)}'s. Ask ${esc(staff)} to upload it again with the customer's details, then mark this one 'Not a sale' (reason: re-uploaded).</div>`:''}
+        ${u.existing_order_id?`<div style="margin-top:6px;font-size:12.5px;color:#1c6b34;background:#e9f5ed;border:1px solid #bcdcc6;border-radius:8px;padding:7px 9px"><b>Looks already entered:</b> ${esc(u.existing_order_summary||'')}. Same mobile. If it is the same sale, link it — don't enter it again.</div>`:''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <a class="btn2" style="text-decoration:none;font-weight:800" href="add-customer.html?paper=${encodeURIComponent(u.submission_id)}">Enter the order →</a>
+        ${u.existing_order_id?`<button type="button" class="btn2" style="background:#1c6b34;color:#fff;border-color:#1c6b34;font-weight:800" onclick="paperLink('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}','${String(u.existing_order_id).replace(/[^0-9a-f-]/g,'')}')">✓ Same sale — link it</button>`:''}
+        <a class="btn2" style="text-decoration:none;font-weight:800" href="add-customer.html?paper=${encodeURIComponent(u.submission_id)}">${u.existing_order_id?'Different sale — enter it':'Enter the order →'}</a>
         ${ph?`<button type="button" class="btn2 photos" onclick="showPaperPhotos('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">\u{1F4F7} See the form</button>`:''}
         ${call}
         <button type="button" class="btn2" onclick="paperDismiss('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">Not a sale</button>
@@ -459,6 +510,17 @@ window.pdZoom = function(dir){ PD.zoom = dir===0 ? 1 : Math.min(5, Math.max(0.4,
 window.pdRotate = function(deg){ PD.rot = (PD.rot + deg) % 360; pdDraw(); };
 window.addEventListener('resize', ()=>{ if(document.body.classList.contains('photosOpen')) pdDraw(); });
 
+/* 15 Dec 2026 — [stated] Nigel: a paper order keyed in by hand from the paperwork still sat here as
+   "to enter" (Denise Lewis). The list now spots an order already in the system with the same mobile
+   (v_paper_orders_to_enter.existing_order_id) and offers to link it. paper_upload_link() re-checks the
+   match in the database and puts the order on the To confirm list. */
+window.paperLink = async function(sid, orderId){
+  if(!confirm('Link this upload to the order already entered?\n\nIt leaves this list, its photos go with the order, and the order goes onto To confirm for the call.')) return;
+  const { data, error } = await sb.rpc('paper_upload_link', { p_submission:sid, p_order:orderId });
+  if(error || data!==true){ reportClientError('link a paper upload to an order already entered', error||'not changed', sid);
+    alert('Could not link it: '+((error&&error.message)||'it may already have been linked')); }
+  loadPaperOrders(); loadAll();
+};
 window.paperDismiss = async function(sid){
   const why = prompt('Why is this upload not a sale? (e.g. "uploaded twice", "re-uploaded with the customer\'s details", "customer cancelled at the door")');
   if(why===null) return;
@@ -1041,16 +1103,16 @@ let TITLE_TIMER=null;
 
 
 // live.js?v=6 calls this on any relevant row change; we also listen for INSERTs
-window.SIMTEC_RELOAD = function(){ loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders(); };
+window.SIMTEC_RELOAD = function(){ loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders(); loadCustomerEmails(); };
 setInterval(async function(){ await loadClaims(); refreshClaimBars(); }, 20000);
-setInterval(function(){ if(!document.hidden) loadPaperOrders(); }, 60000);   /* 12 Dec: a new QR upload shows within a minute */   /* 26 Oct: claim bars only — nothing else moves */
+setInterval(function(){ if(!document.hidden){ loadPaperOrders(); loadCustomerEmails(); } }, 60000);   /* 12 Dec: a new QR upload shows within a minute */   /* 26 Oct: claim bars only — nothing else moves */
 
 /* the new-order banner + chime now live in live.js?v=6, so every screen gets them */
 
 // Wait for auth.js to establish the session/client, then load.
 (function boot(){
   let n=0; const t=setInterval(()=>{ n++;
-    if(window.SIMTEC_USER || n>80){ clearInterval(t); loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders();
+    if(window.SIMTEC_USER || n>80){ clearInterval(t); loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders(); loadCustomerEmails();
       wakeSound(); soundBar();
       document.addEventListener('click', function once(){ wakeSound(); soundBar(); }, { once:true }); }
   },50);
