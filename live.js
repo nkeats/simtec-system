@@ -75,6 +75,14 @@
   }
   window.SIMTEC_TOAST = toast;
 
+  // 15 Dec: the strips and banners are for the screen, never for a printout
+  // (live.js now loads on pages that print — demands, tribunal forms, ID cards).
+  try {
+    var ps = document.createElement("style");
+    ps.textContent = "@media print{#simtecStrips,#simtecNewOrder,#simtecLiveToast{display:none!important}html{padding-top:0!important}}";
+    (document.head || document.documentElement).appendChild(ps);
+  } catch (e) {}
+
 
   /* ---------------------------------------------------------------
      A new order is the one event the whole office wants to know about,
@@ -368,7 +376,92 @@
       })
       .catch(function (e) { report("read the orders waiting for a confirmation call", e); });
   }
-  function refreshStrips() { refreshInProgress(); refreshAwaiting(); refreshCallbacks(); }
+  /* ---------------------------------------------------------------
+     PAPER ORDER IN — CONFIRMATION CALL NEEDED. 15 Dec 2026. [stated] Nigel:
+     "when a paper order comes in, the banner needs to show across all screens.
+     It needs to alert the ladies that a confirmation call is required."
+     A paper upload is not an order yet, so the blue strip (pending orders)
+     could not see it until someone had typed it in. This lists every upload
+     still to be entered — the SAME list as the Confirmation page and Home
+     (v_paper_orders_to_enter) — on every office screen, until it is entered,
+     linked to the order already typed in, or dismissed on the Confirmation page.
+     ⚠ BUILT FROM THE DATABASE, NOT FROM EVENTS, like the blue strip.
+     ⚠ Chimes ONCE PER UPLOAD PER COMPUTER (remembered across pages), so moving
+       between screens does not ring again. Checked on hidden tabs too.
+     ⚠ Office only: the table's row security returns nothing to anyone else,
+       so the strip simply never appears for them. DO NOT REMOVE.
+     --------------------------------------------------------------- */
+  var PP = { rows: [], dismissedKey: null, failed: false };
+  var PP_KEY = "simtec_paper_chimed";
+  function ppChimed() { try { return JSON.parse(localStorage.getItem(PP_KEY) || "{}") || {}; } catch (e) { return {}; } }
+  function ppRemember(ids) {
+    try {
+      var m = ppChimed(), now = Date.now();
+      ids.forEach(function (id) { m[id] = now; });
+      Object.keys(m).forEach(function (k) { if (now - m[k] > 30 * 86400000) delete m[k]; });
+      localStorage.setItem(PP_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+  function ppName(u) {
+    return [u.first_name, u.last_name].filter(Boolean).join(" ") || u.name || "Name not read yet";
+  }
+  function renderPaper() {
+    var el = document.getElementById("simtecPaper");
+    var rows = PP.rows || [];
+    var key = rows.map(function (u) { return u.submission_id; }).sort().join(",");
+    if (!rows.length || PP.dismissedKey === key) { if (el) el.remove(); tidyStack(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "simtecPaper"; stripStack().insertBefore(el, stripStack().firstChild); }
+    var here = /confirmation\.html/i.test(location.pathname);
+    el.style.cssText =
+      "position:relative;margin:0;box-sizing:border-box;width:100%;color:#fff;padding:9px 18px;background:#0f6b63;" +
+      "display:flex;align-items:center;gap:14px;box-shadow:0 3px 12px rgba(0,0,0,.25);" +
+      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    var ctl = 'font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;margin:0;width:auto;' +
+              'display:inline-block;box-sizing:border-box;flex:0 0 auto;white-space:nowrap;';
+    var lines = rows.slice(0, 4).map(function (u) {
+      var s = awSince({ created_at: u.submitted_at });
+      return "<b>" + esc(ppName(u)) + "</b> (" + esc(u.consultant_name || "no consultant") + ") · uploaded " +
+             s.label + " · " + ipAge(s.mins) +
+             (u.existing_order_id ? " · <i>looks already entered — link it on the Confirmation page</i>" : "");
+    });
+    if (rows.length > 4) lines.push("and " + (rows.length - 4) + " more");
+    var head = rows.length === 1 ? "\uD83D\uDCC4 Paper order in — confirmation call needed"
+                                 : "\uD83D\uDCC4 " + rows.length + " paper orders in — confirmation calls needed";
+    el.innerHTML =
+      '<button type="button" id="simtecPaperX" style="' + ctl + 'background:transparent;border:1px solid #fff;color:#fff;' +
+      'border-radius:8px;padding:6px 12px;cursor:pointer">Dismiss</button>' +
+      '<div style="margin:0;flex:1;font-size:13px;line-height:1.35"><div style="margin:0;font-weight:800;font-size:14px">' + head + "</div>" +
+      lines.join("<br>") + "</div>" +
+      (here ? "" :
+        '<a href="confirmation.html" style="' + ctl + 'background:#fff;color:#0f6b63;border-radius:8px;padding:7px 14px;' +
+        'font-weight:700;text-decoration:none">Open confirmation calls</a>');
+    document.getElementById("simtecPaperX").onclick = function () { PP.dismissedKey = key; el.remove(); tidyStack(); };
+  }
+  function refreshPaper() {
+    var sb = IP.client;
+    if (!sb || PP.failed) return;
+    sb.from("v_paper_orders_to_enter")
+      .select("submission_id, submitted_at, consultant_name, first_name, last_name, name, existing_order_id")
+      .order("submitted_at", { ascending: true }).limit(50)
+      .then(function (r) {
+        if (r && r.error) {
+          // Pages used by people who are not office staff simply never show it.
+          if (!/permission|does not exist|schema cache/i.test(r.error.message || "")) report("read the paper orders waiting for a call", r.error);
+          PP.failed = true; return;
+        }
+        PP.rows = (r && r.data) || [];
+        var done = ppChimed();
+        var fresh = PP.rows.filter(function (u) { return !done[u.submission_id]; });
+        renderPaper();
+        if (fresh.length) {
+          ppRemember(fresh.map(function (u) { return u.submission_id; }));
+          chime(); flashTitle(ppName(fresh[0]), "\uD83D\uDCC4 PAPER ORDER — CALL NEEDED");
+        }
+      })
+      .catch(function (e) { report("read the paper orders waiting for a call", e); });
+  }
+
+  function refreshStrips() { refreshInProgress(); refreshAwaiting(); refreshCallbacks(); refreshPaper(); }
 
   /* ---------------------------------------------------------------
      CALL-BACKS AT A SET TIME — 26 Oct 2026. [stated] Nigel: "we also
@@ -477,7 +570,7 @@
     IP.client = sb;
     refreshStrips();
     setInterval(function () { if (!document.hidden) { refreshStrips(); pollAnnounce(); } }, 30000);   // minutes tick, and the poll safety net
-    setInterval(function () { if (document.hidden) refreshCallbacks(); }, 30000);   // 26 Oct: a call-back is due even on a hidden tab
+    setInterval(function () { if (document.hidden) { refreshCallbacks(); refreshPaper(); } }, 30000);   // 26 Oct: a call-back is due even on a hidden tab; 15 Dec: so is a paper order
 
     /* 15 Oct: THE CHIME MUST NOT DEPEND ON THE LIVE CONNECTION.
        The office screen's live link dropped ~15 times on 15 Oct. The list still
@@ -553,7 +646,8 @@
     TABLES.forEach(function (t) {
       ch.on("postgres_changes", { event: "*", schema: "public", table: t }, function () {
         reload("realtime:" + t);
-        toast("Updated — data changed elsewhere");
+        // 15 Dec: only say "updated" on a page that actually redraws itself
+        if (typeof window.SIMTEC_RELOAD === "function") toast("Updated — data changed elsewhere");
       });
     });
     ch.subscribe(function (status, err) {
