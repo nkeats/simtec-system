@@ -141,6 +141,7 @@ const OUT_LABEL = {promise_to_pay:"Will pay by a date",paid_now:"Paid by card on
   refused:"Refused",wrong_number:"Wrong number",left_message:"Left a message",no_answer:"No answer",spoke:"Spoke to them",
   callback:"Asked for a call back",new_bank_details:"Gave new bank details",wants_cancel:"Wants to cancel",hardship:"Hardship or dispute",other:"Other"};
 
+const PRACTICE = "__practice__";
 let DATA = {rows:[]}, TAB = "failed", SEL = null, CALL = null, LOADING = false, LOADERR = "";
 let BLOCKED = {}, FLASH = null;   // who else holds a customer; the last "saved" message (survive the refresh)
 try { const t = localStorage.getItem("arrearsDeskTab"); if (t) TAB = t; } catch(e) {}
@@ -152,11 +153,26 @@ async function load(){
   LOADING = false;
   if (error) { LOADERR = error.message; $("asAt").innerHTML = '<span style="color:#ffb4ae">Couldn\'t load the list: '+esc(error.message)+' — it will try again in a minute.</span>'; if(!DATA.rows.length) $("list").innerHTML = '<div class="note red">Couldn\'t load the list: '+esc(error.message)+'</div>'; return; }
   LOADERR = ""; DATA = data || {rows:[]};
+  /* ⚠ DO NOT REMOVE — 16 Dec 2026. [stated] Nigel: "put me and my phone number at the top of the
+     list so we can try it". A PRACTICE row sits at the top of every tab while training calls are
+     on (chase_call_settings.training_mobile). It uses the SAME green Call button and the same 3CX
+     dialling as a real customer, but chase_call_training_start rings the training mobile, logs the
+     call as training with no customer, and its outcome writes nothing to any customer. No fake
+     customer or order exists anywhere, so no report, arrears figure or text can pick it up. */
+  try {
+    const t = await sb.rpc("chase_call_training_info");
+    if (t.data && t.data.on) {
+      for (const tab of ["failed","not_delivered","delivered"])
+        DATA.rows.unshift({ order_id: PRACTICE+tab, practice: true, tab, name: "Practice call (rings " + t.data.mobile + ")",
+          mobile: t.data.mobile, next: "practice", why: "Practice", behind_by: 0, owed: 0, instalment: 0 });
+    }
+  } catch(e) { /* no practice row: the real list still shows */ }
   $("asAt").textContent = "Updated " + new Date().toLocaleTimeString("en-NZ",{hour:"numeric",minute:"2-digit"});
   render();
 }
 
-function rowsFor(tab){ return (DATA.rows||[]).filter(r => r.tab === tab); }
+function rowsFor(tab){ return (DATA.rows||[]).filter(r => r.tab === tab && !r.practice); }
+function rowsShown(tab){ return (DATA.rows||[]).filter(r => r.tab === tab); }
 function toCall(r){ return ["callback_due","promise_broken","call"].includes(r.next); }
 
 function render(){
@@ -183,8 +199,13 @@ function render(){
     note = `<div class="note blue">Customers behind on payments whose order hasn't been delivered yet.</div>`;
   }
   $("tabNote").innerHTML = note;
-  if (!rows.length) { $("list").innerHTML = `<div class="note green" style="margin-top:10px">Nobody on this list right now.</div>`; return; }
-  $("list").innerHTML = rows.map(r => {
+  const shown = rowsShown(TAB);
+  const practiceHtml = shown.filter(r => r.practice).map(r =>
+    `<div class="row ${SEL===r.order_id?"sel":""}" style="border-style:dashed" onclick="pick('${r.order_id}')">
+      <div><div class="nm">🎓 ${esc(r.name)}</div><div class="sm">Try the Call button here — it rings the training mobile, not a customer. Nothing is saved to anyone.</div></div>
+      <div style="text-align:right"><span class="chip">Practice</span></div></div>`).join("");
+  if (!rows.length) { $("list").innerHTML = practiceHtml + `<div class="note green" style="margin-top:10px">Nobody on this list right now.</div>`; return; }
+  $("list").innerHTML = practiceHtml + rows.map(r => {
     const [cls, lbl] = NEXT[r.next] || ["call","To call"];
     const extra = r.next==="callback_due"||r.next==="callback_later" ? " · "+nzTime(r.callback_at)
                 : r.next==="promise_broken"||r.next==="promise_waiting" ? " · "+nzDate(r.promise_date) : "";
@@ -215,6 +236,7 @@ async function pick(id){
   SEL = id; CALL = null; FLASH = null;
   const r = (DATA.rows||[]).find(x => x.order_id === id); if (!r) return;
   render(); drawSide(r);
+  if (r.practice) return;                         // practice: nobody to hold
   const { data, error } = await sb.rpc("arrears_claim", { p_order: id });
   if (error) { $("claimMsg").innerHTML = `<div class="note red">Couldn't hold this customer for you: ${esc(error.message)}</div>`; return; }
   if (data && data.ok === false) {
@@ -226,13 +248,25 @@ async function pick(id){
   clearInterval(claimTimer);
   claimTimer = setInterval(() => { if (SEL) sb.rpc("arrears_claim", { p_order: SEL }); }, 5*60*1000);
 }
-function release(id){ clearInterval(claimTimer); sb.rpc("arrears_claim", { p_order: id, p_release: true }).then(()=>{}); }
+function release(id){ clearInterval(claimTimer); if (String(id).startsWith(PRACTICE)) return; sb.rpc("arrears_claim", { p_order: id, p_release: true }).then(()=>{}); }
 window.addEventListener("beforeunload", e => {
   if (CALL && CALL.id && !CALL.saved) { e.preventDefault(); e.returnValue = ""; return; }
   if (SEL) release(SEL);
 });
 
 function drawSide(r){
+  if (r.practice) {
+    const flash = FLASH && FLASH.order === r.order_id ? `<div class="note green">${FLASH.html}</div>` : "";
+    $("side").innerHTML = `
+      <div id="claimMsg">${flash}</div>
+      <h2>🎓 Practice call</h2>
+      <div class="muted">Rings <b>${esc(r.mobile)}</b> (the training mobile) · not a customer</div>
+      <div class="note amber">This works exactly like calling a customer: press the green button and 3CX dials out from one of the 20 numbers. It is logged as a practice call only — no customer record, no arrears figure and no text is touched.</div>
+      <div id="callArea">
+        <button class="btn big" id="callBtn" onclick="startCall()">📞 Call the training mobile through 3CX</button>
+      </div>`;
+    return;
+  }
   const fn = esc(first(r.name));
   const fail = r.tab === "failed"
     ? `<div class="note red"><b>${esc(r.why)}.</b> ${esc(r.fail_reason||"Payment failed")} — debit of ${nzDate(r.fail_debit)}, reported ${nzTime(r.first_reported)}.${
@@ -294,13 +328,14 @@ async function startCall(){
   const r = (DATA.rows||[]).find(x => x.order_id === SEL); if (!r) return;
   openPbxTab();                                   // must happen inside the click, before any await
   const b = $("callBtn"); b.disabled = true; b.textContent = "Checking…";
-  const { data, error } = await sb.rpc("chase_call_start", { p_order: r.order_id });
+  const { data, error } = r.practice ? await sb.rpc("chase_call_training_start")
+                                     : await sb.rpc("chase_call_start", { p_order: r.order_id });
   if (error) {
     if (pbxWin && !pbxWin.closed) pbxWin.close();
-    b.disabled = false; b.textContent = "📞 Call " + first(r.name) + " through 3CX";
+    b.disabled = false; b.textContent = r.practice ? "📞 Call the training mobile through 3CX" : "📞 Call " + first(r.name) + " through 3CX";
     $("claimMsg").innerHTML = `<div class="note red">${esc(error.message)}</div>`; return;
   }
-  CALL = { id: data.id, order: r.order_id, saved: false, inbound: false };
+  CALL = { id: data.id, order: r.order_id, saved: false, inbound: false, practice: !!r.practice };
   const pretty = n => String(n).replace(/^(\d{3})(\d{3,4})(\d+)$/, "$1 $2 $3");
   const showing = `<b>${esc(pretty(data.customer_number))}</b>, showing our number <b>${esc(pretty(data.caller_number))}</b>`;
   const url = PBX_DIAL + encodeURIComponent(data.dial);
@@ -339,6 +374,7 @@ function drawOutcomes(how){
   const suggest = Math.max(10, Math.min(Number(r.behind_by||0) || Number(r.instalment||0), Number(r.owed||0))).toFixed(2);
   $("callArea").innerHTML = `
     <div class="note blue">${how}</div>
+    ${CALL.practice ? '<div class="note amber" style="margin-top:8px"><b>Practice call.</b> Pick any outcome to see how it saves — nothing goes on a customer. A card payment can\'t be taken here: there is no customer to pay against.</div>' : ""}
     <div style="font-weight:700;margin-top:10px">How did it go?</div>
     <div class="out">
       <button class="btn pri" onclick="showForm('card')">💳 Take card payment now</button>
@@ -362,7 +398,9 @@ function showForm(kind){
   const note = (ph, req) => `<label class="f">Note${req?" (needed)":""}</label><textarea id="fNote" rows="2" placeholder="${ph}"></textarea>`;
   const nzNowLocal = () => { const d = new Date(Date.now() + 2*3600e3); const p = n => String(n).padStart(2,"0");
     return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
-  if (kind === "card") {
+  if (kind === "card" && CALL && CALL.practice) {
+    f.innerHTML = `<div class="note amber">On a real customer this opens Stripe's card page for the amount you type. It's switched off on the practice call because there's no customer to charge.</div>`;
+  } else if (kind === "card") {
     f.innerHTML = `<div class="note green"><b>Take the payment now.</b> Type the amount, open Stripe's card page, and key in the card as they read it out. The card number goes straight to Stripe — never write it down.</div>
       <label class="f">Amount (NZD) — at least $10, no more than what they owe</label><input id="fAmt" type="number" min="10" step="0.01" value="${CALL.suggest}">
       <button class="btn navy" style="width:100%;margin-top:8px" id="cardGo" onclick="openCard()">Open Stripe card page</button>
@@ -433,7 +471,7 @@ async function save(outcome){
   if (error) return showErr("Couldn't save: " + error.message);
   CALL.saved = true;
   const done = OUT_LABEL[outcome] || "Saved";
-  FLASH = { order: CALL.order, html: `✓ Saved: <b>${esc(done)}</b>.${outcome==="no_answer"||outcome==="left_message"?" Try them again later today.":""}` };
+  FLASH = { order: CALL.order, html: `✓ Saved${CALL.practice?" as a practice call":""}: <b>${esc(done)}</b>.${outcome==="no_answer"||outcome==="left_message"?" Try them again later today.":""}` };
   CALL = null;
   await load();
 }
