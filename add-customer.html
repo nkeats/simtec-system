@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simtec — Add Customer / Sale</title>
-<!-- SIMTEC_BUILD: add-customer 2026-12-15-01 (+ live.js office strips; + paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
+<!-- SIMTEC_BUILD: add-customer 2026-12-16-01 (+ paper call done first: the call made on the upload moves onto the order; + live.js office strips; + paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
-<script src="live.js?v=7" defer></script>
+<script src="live.js?v=9" defer></script>
 <style>
   :root{
     --navy:#122347; --navy2:#1c3363; --gold:#c6a15b; --ink:#1a2334;
@@ -728,6 +728,13 @@ async function save(){
        the customer already got their signed form + terms from the QR upload. The
        office can release it from the customer page ("regenerate the summary"). */
     if(PAPER){
+      /* 16 Dec 2026: the confirmation call comes FIRST for a paper sale ([stated] Nigel: "Confirmation
+         call is done and order accepted ... Once accepted we enter order into system"). If the call
+         sheet was already done on the upload, paper_upload_link (below) moves the call record
+         across and sets the order to that decision — it never asks for the call twice.
+         ⚠ The order goes in 'pending' and ONLY the database moves it on: one writer for the
+         decision, and if the link fails the sale stays on the calls list instead of being
+         'accepted' with no call record behind it. */
       order.confirmation_status = "pending";
       order.welcome_held_at = new Date().toISOString();
       order.welcome_held_reason = "Paper order keyed in by the office. The customer was emailed their signed form and terms from the QR upload; no welcome email goes automatically.";
@@ -778,7 +785,9 @@ async function save(){
         reportPaperErr("link the paper upload to the order (the sale IS saved)", eL||new Error("already linked"));
         note += "  ⚠ The sale is saved, but the paper upload could not be ticked off — it will still show on the Confirmation page. Use 'Not a sale' there with the reason 'entered'.";
       } else {
-        note += "  It is now on the Confirmation calls page, ready for the recorded call.";
+        note += PAPER.call_status === "accepted" ? "  The confirmation call was already done — the sale is accepted."
+              : PAPER.call_status === "review" ? "  The confirmation call sent it to management review."
+              : "  It is now on the Confirmation calls page, ready for the recorded call.";
       }
       exitPaperMode();
     }
@@ -873,10 +882,18 @@ async function loadPaper(){
   if(data.order_id){ show("This paper order has already been entered. Open it from the customer list, don't enter it again.","warn"); return; }
   if(data.dismissed_at){ show("This upload was marked 'not a sale' on the Confirmation page. If that was wrong, tell Nigel before entering it.","warn"); }
   PAPER = data;
+  /* 16 Dec: has the confirmation call already been done on this upload? */
+  try{
+    const {data:pc} = await sb.from("paper_upload_confirmations").select("status,called_by,called_at").eq("submission_id", id).maybeSingle();
+    if(pc){ PAPER.call_status = pc.status; PAPER.call_by = pc.called_by; PAPER.call_at = pc.called_at; }
+  }catch(e){ reportPaperErr("read the confirmation call on this upload", e); }
   document.body.classList.add("paperMode");
   const photos = Array.isArray(data.photos) ? data.photos : [];
   $("pvMeta").textContent = "Uploaded " + nzWhen(data.submitted_at) + (data.consultant_name ? " by " + data.consultant_name : " (consultant not given)")
-    + " · " + photos.length + " photo" + (photos.length===1?"":"s") + ". Check every field against the form before saving.";
+    + " · " + photos.length + " photo" + (photos.length===1?"":"s") + ". Check every field against the form before saving."
+    + (PAPER.call_status === "accepted" ? " ✓ Confirmation call done and accepted" + (PAPER.call_by ? " by " + PAPER.call_by : "") + "."
+       : PAPER.call_status === "review" ? " ⚠ The confirmation call sent this sale to management review — it will be entered as 'review'."
+       : " ⚠ The confirmation call has NOT been done yet — it will be entered as waiting for the call.");
   $("pvPages").innerHTML = photos.map((p,i)=>`<button type="button" data-i="${i}" onclick="pvShow(${i})">Photo ${i+1}</button>`).join("")
     || '<span style="font-size:13px;color:#a02020">No photos came with this upload — open it in GHL.</span>';
   // a consultant's own email on the upload: never put it on the customer

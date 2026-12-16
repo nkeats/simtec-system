@@ -30,6 +30,11 @@
      unchanged. */
   var ME_TAG = document.currentScript;
   var CONFIRM_ONLY = !!(ME_TAG && ME_TAG.getAttribute("data-strips") === "confirm");
+  /* ⚠ DO NOT REMOVE — 16 Dec 2026. A page shown INSIDE another page (the home
+     screen embeds daily-import.html) must not draw banners or chime: the outer
+     page already does, so the home screen showed every banner twice and would
+     chime twice. Inside a frame this file only keeps the page's own data fresh. */
+  var IN_FRAME = (function () { try { return window.self !== window.top; } catch (e) { return true; } })();
   function oneLine(rows, nameOf) {
     var names = rows.slice(0, 2).map(function (o) { return "<b>" + esc(nameOf(o)) + "</b>"; }).join(", ");
     return names + (rows.length > 2 ? " and " + (rows.length - 2) + " more" : "");
@@ -438,18 +443,30 @@
       var s = awSince({ created_at: u.submitted_at });
       return "<b>" + esc(ppName(u)) + "</b> (" + esc(u.consultant_name || "no consultant") + ") · uploaded " +
              s.label + " · " + ipAge(s.mins) +
-             (u.existing_order_id ? " · <i>looks already entered — link it on the Confirmation page</i>" : "");
+             (u.call_status === "accepted" ? " · <i>call done and accepted — enter the order</i>"
+              : u.call_status === "review" ? " · <i>sent to management review</i>"
+              : u.existing_order_id ? " · <i>looks already entered — link it on the Confirmation page</i>" : "");
     });
     if (rows.length > 4) lines.push("and " + (rows.length - 4) + " more");
     if (CONFIRM_ONLY) lines = [oneLine(rows, ppName)];
-    var head = rows.length === 1 ? "\uD83D\uDCC4 Paper order in — confirmation call needed"
-                                 : "\uD83D\uDCC4 " + rows.length + " paper orders in — confirmation calls needed";
+    /* 16 Dec: the call comes FIRST on a paper sale, then the order is entered — the banner says which
+       step is next. Still to call → "confirmation call needed"; all called and accepted → "enter it". */
+    var toCall = rows.filter(function (u) { return u.call_status !== "accepted"; }).length;
+    var head = toCall
+      ? (toCall === 1 ? "\uD83D\uDCC4 Paper order in — confirmation call needed"
+                      : "\uD83D\uDCC4 " + toCall + " paper orders in — confirmation calls needed")
+      : (rows.length === 1 ? "\uD83D\uDCC4 Paper order called and accepted — enter the order"
+                           : "\uD83D\uDCC4 " + rows.length + " paper orders called and accepted — enter them");
+    var onlyOne = (!toCall && rows.length === 1 && !rows[0].existing_order_id);
     el.innerHTML =
       '<button type="button" id="simtecPaperX" style="' + ctl + 'background:transparent;border:1px solid #fff;color:#fff;' +
       'border-radius:8px;padding:6px 12px;cursor:pointer">Dismiss</button>' +
       '<div style="margin:0;flex:1;font-size:13px;line-height:1.35"><div style="margin:0;font-weight:800;font-size:14px">' + head + "</div>" +
       lines.join("<br>") + "</div>" +
-      (here ? "" :
+      (onlyOne
+        ? '<a href="add-customer.html?paper=' + encodeURIComponent(rows[0].submission_id) + '" style="' + ctl + 'background:#fff;color:#0f6b63;border-radius:8px;padding:7px 14px;' +
+          'font-weight:700;text-decoration:none">Enter the order \u2192</a>'
+        : here ? "" :
         '<a href="confirmation.html" style="' + ctl + 'background:#fff;color:#0f6b63;border-radius:8px;padding:7px 14px;' +
         'font-weight:700;text-decoration:none">Open confirmation calls</a>');
     document.getElementById("simtecPaperX").onclick = function () { PP.dismissedKey = key; el.remove(); tidyStack(); };
@@ -458,7 +475,7 @@
     var sb = IP.client;
     if (!sb || PP.failed) return;
     sb.from("v_paper_orders_to_enter")
-      .select("submission_id, submitted_at, consultant_name, first_name, last_name, name, existing_order_id")
+      .select("submission_id, submitted_at, consultant_name, first_name, last_name, name, existing_order_id, call_status")
       .order("submitted_at", { ascending: true }).limit(50)
       .then(function (r) {
         if (r && r.error) {
@@ -478,7 +495,7 @@
       .catch(function (e) { report("read the paper orders waiting for a call", e); });
   }
 
-  function refreshStrips() { refreshInProgress(); refreshAwaiting(); refreshCallbacks(); refreshPaper(); }
+  function refreshStrips() { if (IN_FRAME) return; refreshInProgress(); refreshAwaiting(); refreshCallbacks(); refreshPaper(); }
 
   /* ---------------------------------------------------------------
      CALL-BACKS AT A SET TIME — 26 Oct 2026. [stated] Nigel: "we also
@@ -589,7 +606,7 @@
     IP.client = sb;
     refreshStrips();
     setInterval(function () { if (!document.hidden) { refreshStrips(); pollAnnounce(); } }, 30000);   // minutes tick, and the poll safety net
-    setInterval(function () { if (document.hidden) { refreshCallbacks(); refreshPaper(); } }, 30000);   // 26 Oct: a call-back is due even on a hidden tab; 15 Dec: so is a paper order
+    setInterval(function () { if (document.hidden && !IN_FRAME) { refreshCallbacks(); refreshPaper(); } }, 30000);   // 26 Oct: a call-back is due even on a hidden tab; 15 Dec: so is a paper order
 
     /* 15 Oct: THE CHIME MUST NOT DEPEND ON THE LIVE CONNECTION.
        The office screen's live link dropped ~15 times on 15 Oct. The list still
@@ -627,7 +644,7 @@
        are deliberately not announced, exactly as before. */
     var announced = {};
     function maybeAnnounce(row) {
-      if (!row || !row.id) return;
+      if (!row || !row.id || IN_FRAME) return;
       if (row.confirmation_status !== "pending") return;
       if (announced[row.id]) return;          // one announcement per order, per screen
       announced[row.id] = true;

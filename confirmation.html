@@ -7,10 +7,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-12-15-03";</script>
+<script>window.SIMTEC_BUILD="2026-12-16-02";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="auth.js?v=4" data-roles="admin,manager,office"></script>
-<script src="live.js?v=7" defer></script>
+<script src="live.js?v=9" defer></script>
 <style>
   :root{
     --navy:#111f3d; --navy2:#1a2c53; --gold:#c6a15b; --gold2:#d9be86;
@@ -408,6 +408,8 @@ const GHL_NZ_LOC = "s78O4hTnREBpEQAmR2aI";
 async function loadPaperOrders(){
   const box = document.getElementById('paperOrders');
   if(!box) return;
+  /* 16 Dec: never redraw under someone who is mid-way through a paper call sheet */
+  if(box.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName)) return;
   const { data, error } = await sb.from('v_paper_orders_to_enter').select('*').order('submitted_at',{ascending:true}).limit(50);
   if(error){ reportClientError('load the paper orders waiting to be entered', error);
     box.innerHTML='<div class="flag"><span class="ic">⚠</span><div><b>Could not load the paper orders waiting to be entered.</b>'+esc(error.message||String(error))+' — check GHL for new QR uploads.</div></div>'; return; }
@@ -420,8 +422,8 @@ async function loadPaperOrders(){
     const nm = [u.first_name,u.last_name].filter(Boolean).join(' ') || (u.name||'').trim() || 'No name given';
     const ph = (u.photos||[]).length;
     const staff = u.staff_email_of;
-    const call = (!staff && u.contact_id)
-      ? `<a class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800;text-decoration:none" target="simtecghl" rel="noopener" href="https://app.gohighlevel.com/v2/location/${GHL_NZ_LOC}/contacts/detail/${encodeURIComponent(u.contact_id)}">\u{1F4DE} Call in GHL — recorded</a>`
+    const call = (!staff && (u.contact_id || u.phone))
+      ? `<button type="button" class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800" onclick="paperCall('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">\u{1F4DE} Call in GHL — recorded</button>`
       : '';
     return `<div style="border-top:1px solid #eef1f5;padding:11px 2px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
       <div style="flex:1;min-width:230px">
@@ -439,14 +441,118 @@ async function loadPaperOrders(){
         ${call}
         <button type="button" class="btn2" onclick="paperDismiss('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">Not a sale</button>
       </div>
+      <div style="flex-basis:100%;max-width:760px">${paperCallState(u)}</div>
     </div>`;
   };
   box.innerHTML = `<div style="background:#fff;border:1px solid #c9d6ee;border-left:5px solid #123c8a;border-radius:12px;padding:14px 16px;margin-bottom:16px">
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px">
         <div style="font-size:16px;font-weight:800;color:#123c8a">\u{1F4C4} ${rows.length} paper order${rows.length==1?'':'s'} to enter and call</div>
-        <div style="font-size:12.5px;color:#64728a">Uploaded through the QR form. Ring the customer from GHL straight away if you like (it is recorded), and enter the order — the photos show beside it. Once entered it moves to the list below for the checklist and Accept.</div>
+        <div style="font-size:12.5px;color:#64728a">Uploaded through the QR form. <b>1.</b> Call the customer from GHL (recorded) with the order form photos beside you. <b>2.</b> Tick the call sheet and Accept. <b>3.</b> Enter the order — it goes in already accepted.</div>
       </div>${rows.map(row).join('')}</div>`;
 }
+/* ---------------- 16 Dec 2026: THE CALL SHEET ON A PAPER ORDER, BEFORE IT IS ENTERED ----------------
+   [stated] Nigel: "1. Paper order comes in. Confirmation call is done and order accepted. (This is
+   where we need to be able to see the photos of the order front and back and ED form). Once
+   accepted we enter order into system." So the same checklist as an entered order sits on the
+   upload. Accept needs the recorded GHL call (same rule as orders); the decision is saved against
+   the upload (paper_upload_confirm) and moves onto the order when it is entered or linked
+   (paper_confirmation_to_order), so the order never asks for the call again. ⚠ DO NOT REMOVE. */
+const PSHEET = {};   // ticks and notes survive the list refreshing
+function paperSid(x){ return String(x).replace(/[^A-Za-z0-9_-]/g,''); }
+function paperCallState(u){
+  const sid = paperSid(u.submission_id);
+  if(u.call_status === 'accepted'){
+    return `<div style="margin-top:8px;font-size:13px;color:#1c6b34;background:#e9f5ed;border:1px solid #bcdcc6;border-radius:8px;padding:8px 10px"><b>✓ Confirmation call done and accepted</b>${u.call_by?' by '+esc(u.call_by):''}${u.call_at?' · '+esc(new Date(u.call_at).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',hour:'numeric',minute:'2-digit'})):''}${u.call_ghl_id?' · recorded call linked':''}. <b>Now enter the order</b> — it goes in already accepted.</div>`;
+  }
+  const st = PSHEET[sid] || (PSHEET[sid] = { checks:{}, note:'' });
+  const box = (f, lbl) => `<label class="chk${st.checks[f]?' done':''}" style="font-size:13px;padding:8px 10px"><input type="checkbox"${st.checks[f]?' checked':''} onchange="paperTick('${sid}','${f}',this)">${lbl}</label>`;
+  const review = u.call_status === 'review'
+    ? `<div style="margin:6px 0;font-size:12.5px;color:#8a4b00;background:#fff4e5;border:1px solid #f1d2a8;border-radius:8px;padding:7px 9px"><b>Sent to management review</b>${u.call_by?' by '+esc(u.call_by):''}. Decide before entering it: Accept below once it is sorted, or mark it 'Not a sale'.</div>` : '';
+  return `<details style="margin-top:8px"${u.call_status==='review'||Object.keys(st.checks).length?' open':''}><summary style="cursor:pointer;font-size:13.5px;font-weight:700;color:#123c8a">\u{1F4CB} Confirmation call sheet — tick each item as you confirm it</summary>
+    ${review}
+    <div class="checks" style="margin-top:8px">
+      ${box('confirmed_income','Income')}${box('confirmed_affordability','Affordability')}
+      ${box('confirmed_understanding','Understanding of commitment')}${box('confirmed_happy_consultant','Happy with consultant')}
+      ${box('confirmed_direct_debit','Direct debit authority — read back the amount and day on the Ezidebit form; "did you agree to it yourself?"')}
+      ${box('no_dd','No direct debit on this sale (cash / paid in full)')}
+    </div>
+    <textarea class="rvnote" id="pnote_${sid}" placeholder="Call notes — type as you talk." oninput="PSHEET['${sid}'].note=this.value" style="min-height:60px">${esc(st.note||'')}</textarea>
+    <div class="actions" style="margin-top:8px">
+      <button type="button" class="bigtick" style="padding:11px;font-size:15px" onclick="paperDecide('${sid}','accepted')"><span class="bx">✓</span> Accept</button>
+      <button type="button" class="btn2 warn" onclick="paperDecide('${sid}','review')">Not accepted — send to review</button>
+    </div>
+    <div class="stateline" id="pst_${sid}">Tick all four, plus the direct debit (or "no direct debit"), then Accept. Accept checks GHL for the recorded call.</div>
+  </details>`;
+}
+window.paperTick = function(sid, f, el){
+  const st = PSHEET[sid] || (PSHEET[sid] = { checks:{}, note:'' });
+  st.checks[f] = el.checked;
+  if(f==='no_dd' && el.checked) st.checks.confirmed_direct_debit = false;
+  if(f==='confirmed_direct_debit' && el.checked) st.checks.no_dd = false;
+  el.closest('label').classList.toggle('done', el.checked);
+  const det = el.closest('details'); if(det){ det.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    const m = (cb.getAttribute('onchange')||'').match(/'(confirmed_[a-z_]+|no_dd)'/); if(m){ cb.checked = !!st.checks[m[1]]; cb.closest('label').classList.toggle('done', cb.checked); } }); }
+};
+window.paperCall = async function(sid){
+  const u = PAPER_ROWS[sid]; if(u && (u.photos||[]).length && !document.body.classList.contains('photosOpen')) showPaperPhotos(sid);
+  const w = window.open('about:blank','simtecghl');
+  try{
+    const out = await ghlFn({ mode:'link', submissionId:sid });
+    if(w){ w.location.href = out.url; } else { window.open(out.url,'simtecghl'); }
+  }catch(e){
+    if(w) try{ w.close(); }catch(_e){}
+    reportClientError('open the paper customer in GHL for the confirmation call', e, sid);
+    alert('Could not open GHL: '+(e.message||e)+'. Find the customer in GHL by their mobile and call from there.');
+  }
+};
+/* ⚠ DO NOT REMOVE — 16 Dec 2026. ONE rule for which GHL call is "the confirmation call",
+   used by BOTH the paper sheet and the order sheet. GHL lists calls newest first, and the
+   newest is often a no-answer retry: for Sam it was a no-answer 6 minutes AFTER the real
+   3-minute call, so taking the first call recorded the wrong one. The newest ANSWERED
+   (completed) call wins; only if none was answered is the newest attempt kept. */
+function pickConfirmCall(calls){
+  calls = calls || [];
+  return calls.find(x=>String(x.status||'').toLowerCase()==='completed') || calls[0] || null;
+}
+async function paperCheckCall(sid){
+  const u = PAPER_ROWS[sid] || {};
+  try{
+    const out = await ghlFn({ mode:'calls', submissionId:sid, since:u.submitted_at||null });
+    const c = pickConfirmCall(out.calls);
+    if(c) return { call_check:'found', ghl_contact_id:out.contactId, ghl_call_id:c.id, ghl_call_at:c.at||null,
+                   ghl_call_seconds:(c.duration!=null?Math.round(Number(c.duration)):null), call_checked_at:nowISO() };
+    return { call_check:'none_found', ghl_contact_id:out.contactId, call_checked_at:nowISO() };
+  }catch(e){
+    reportClientError('check GHL for the recorded confirmation call on a paper order (decision saved as not verified)', e, sid);
+    return { call_check:'not_verified', call_checked_at:nowISO() };
+  }
+}
+window.paperDecide = async function(sid, status){
+  const st = PSHEET[sid] || { checks:{}, note:'' };
+  const m = document.getElementById('pst_'+sid);
+  const say = (t,c)=>{ if(m){ m.textContent=t; m.style.color=c||''; } };
+  const k = st.checks;
+  const ddOk = k.confirmed_direct_debit || k.no_dd;
+  if(status==='accepted' && !(k.confirmed_income && k.confirmed_affordability && k.confirmed_understanding && k.confirmed_happy_consultant && ddOk)){
+    say('Tick all four items, and the direct debit (or "no direct debit"), before accepting.','#b4342e'); return;
+  }
+  say('Checking GHL for the recorded call…');
+  const call = await paperCheckCall(sid);
+  if(status==='accepted' && call.call_check==='none_found'){
+    say('No recorded call to this customer was found in GHL since the upload. Make the call with "Call in GHL — recorded", then press Accept again. (A finished call can take a minute to show.)','#b4342e'); return;
+  }
+  say('Saving…');
+  const checks = { confirmed_income:!!k.confirmed_income, confirmed_affordability:!!k.confirmed_affordability,
+    confirmed_understanding:!!k.confirmed_understanding, confirmed_happy_consultant:!!k.confirmed_happy_consultant,
+    confirmed_direct_debit: k.no_dd ? null : !!k.confirmed_direct_debit };
+  const note = ((document.getElementById('pnote_'+sid)||{}).value || st.note || '').trim() || null;
+  const { error } = await sb.rpc('paper_upload_confirm', { p_submission:sid, p_status:status, p_checks:checks, p_call:call, p_note:note });
+  if(error){ reportClientError('save the confirmation call on a paper order', error, sid); say("Couldn't save: "+(error.message||error),'#b4342e'); return; }
+  delete PSHEET[sid];
+  say(status==='accepted' ? 'Saved — accepted. Now enter the order.' : 'Saved — sent to management review.', '#1c6b34');
+  loadPaperOrders();
+};
+
 /* ---------------- 15 Dec 2026: the order form photos beside the call ----------------
    [stated] Nigel: "when paper orders are uploaded, I want to be able to have the pictures of
    the order in front of me when making the confirmation call". The QR upload's photos open in
@@ -925,7 +1031,7 @@ async function checkGhlCall(id){
        straight from the QR upload - so look for calls from the upload time, not from keying. */
     const since = PAPER_AT[id] && (!o.created_at || PAPER_AT[id] < o.created_at) ? PAPER_AT[id] : (o.created_at||null);
     const out=await ghlFn({ mode:'calls', orderId:id, since });
-    const c=(out.calls||[])[0];
+    const c=pickConfirmCall(out.calls);
     if(c) return { call_check:'found', ghl_contact_id:out.contactId, ghl_call_id:c.id, ghl_call_at:c.at||null,
                    ghl_call_seconds:(c.duration!=null?Math.round(Number(c.duration)):null), call_checked_at:nowISO() };
     return { call_check:'none_found', ghl_contact_id:out.contactId, call_checked_at:nowISO() };
