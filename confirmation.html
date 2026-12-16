@@ -7,10 +7,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script>/* 5 Oct 2026: today's date as the person using this page sees it. NEVER use toISOString() for a date - it gives the UTC date, which is YESTERDAY in NZ every morning. */
 function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}</script>
-<script>window.SIMTEC_BUILD="2026-12-16-02";</script>
+<script>window.SIMTEC_BUILD="2026-12-16-03";</script>
 <script src="client-errors.js?v=1"></script>
 <script src="auth.js?v=4" data-roles="admin,manager,office"></script>
-<script src="live.js?v=9" defer></script>
+<script src="live.js?v=10" defer></script>
 <style>
   :root{
     --navy:#111f3d; --navy2:#1a2c53; --gold:#c6a15b; --gold2:#d9be86;
@@ -34,7 +34,7 @@ function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMont
   .state{color:var(--sub);font-size:14px;padding:24px 4px}
   .empty{color:var(--green);font-size:15px;padding:30px 6px;text-align:center}
 
-  .ocard{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 10px rgba(17,31,61,.06);margin-bottom:20px;overflow:hidden}
+  .ocard{scroll-margin-top:150px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 10px rgba(17,31,61,.06);margin-bottom:20px;overflow:hidden}
   .ohead{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:16px 20px;border-bottom:1px solid var(--line);background:#fbfcfe}
   .ohead .who{font-size:17px;font-weight:800;color:var(--navy)}
   .ohead .meta{font-size:12.5px;color:var(--sub);margin-top:3px}
@@ -129,13 +129,21 @@ function localISO(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMont
 
 <script>
 const sb = supabase.createClient("https://jvqjoenaungubpoegyvf.supabase.co","sb_publishable_J4MYTdJJyEaWe-GadpwdYA_upPT2rKw");
-const CHECKS=[
-  ['confirmed_income','Income'],
-  ['confirmed_affordability','Affordability'],
-  ['confirmed_understanding','Understanding of commitment'],
-  ['confirmed_happy_consultant','Happy with consultant'],
-  ['confirmed_direct_debit','Direct debit authority']
+/* ⚠ DO NOT REMOVE — 16 Dec 2026. THE CONFIRMATION CALL, IN NIGEL'S WORDS: "What they are confirming
+   is. 1. The consultant and did they do a good job, 2. The order. 3. The repayments (and when they
+   start) 4. Affordability 5 Has customer received email with t&c, 5. Any other questions".
+   ONE list for both sheets (entered orders and paper uploads). The direct debit authority is read
+   back and agreed under 3 (see the 15 Oct note below), so it is no longer a separate tick; income is
+   part of 4. Old calls keep their old ticks in the table — nothing is rewritten. */
+const CALL_POINTS=[
+  ['confirmed_happy_consultant','1. The consultant','Who sold it to them — and did they do a good job?'],
+  ['confirmed_order','2. The order','Read back the products and the total.'],
+  ['confirmed_repayments','3. The repayments','The amount, how often, and when the first one comes out. If there is a direct debit: <i>"did you agree to the direct debit yourself?"</i>'],
+  ['confirmed_affordability','4. Affordability','Can they comfortably afford the repayments on their income?'],
+  ['confirmed_terms_email','5. The email with the terms and conditions','Have they received it? If not, check the email address with them.'],
+  ['confirmed_questions','6. Any other questions','Ask if they have any questions. Put anything they raise in the call notes.']
 ];
+const CHECKS=CALL_POINTS.map(([f,lbl])=>[f,lbl.replace(/^\d+\.\s*/,'')]);
 /* 15 Oct 2026 — THE DIRECT DEBIT IS CONFIRMED ON THE RECORDED CALL.
    On Ezidebit's form the authority is a tick-box, and nobody can later prove
    whether the customer or the consultant ticked it. The drawn "DD signature" on
@@ -207,7 +215,7 @@ function finishingFlag(o){
 const PAYLBL={weekly_dd:'Weekly direct debit',fortnightly_dd:'Fortnightly direct debit',deposit_50:'50% deposit',pay_in_full:'Paid in full',cash:'Cash'};
 let TAB='pending';
 let APPS={};
-let ORDERS=[], CONF={}, PAPER_AT={}, PAPER_PH={}, PAPER_ROWS={};
+let ORDERS=[], CONF={}, PAPER_AT={}, PAPER_PH={}, PAPER_EM={}, PAPER_ROWS={};
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
 function money(n){return n==null?'—':'$'+Number(n).toLocaleString('en-NZ',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -425,13 +433,14 @@ async function loadPaperOrders(){
     const call = (!staff && (u.contact_id || u.phone))
       ? `<button type="button" class="btn2" style="background:#123c8a;color:#fff;border-color:#123c8a;font-weight:800" onclick="paperCall('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">\u{1F4DE} Call in GHL — recorded</button>`
       : '';
-    return `<div style="border-top:1px solid #eef1f5;padding:11px 2px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+    return `<div id="paper_${paperSid(u.submission_id)}" style="border-top:1px solid #eef1f5;padding:11px 2px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;scroll-margin-top:140px">
       <div style="flex:1;min-width:230px">
         <div style="font-weight:800;color:#111f3d">${esc(nm)}</div>
         <div style="font-size:12.5px;color:#64728a">${u.consultant_name?'sold by <b>'+esc(u.consultant_name)+'</b>':'<b style="color:#8a6d1a">consultant not given</b>'}
           · uploaded ${esc(when(u.submitted_at))} (${age(u.minutes_ago)} ago) · ${ph} photo${ph==1?'':'s'}</div>
         <div style="font-size:13px;margin-top:3px">${u.phone?'<b>'+esc(u.phone)+'</b>':'<span style="color:#64728a">no mobile on the upload</span>'}${u.email && !staff?' · '+esc(u.email):''}</div>
         ${staff?`<div style="margin-top:6px;font-size:12.5px;color:#a02020;background:#fdecec;border:1px solid #f2bdbd;border-radius:8px;padding:7px 9px"><b>Uploaded with ${esc(staff)}'s own email, not the customer's.</b> The customer was NOT sent their form and terms, and the GHL contact is ${esc(staff)}'s. Ask ${esc(staff)} to upload it again with the customer's details, then mark this one 'Not a sale' (reason: re-uploaded).</div>`:''}
+        ${u.repeat_of_order||u.repeat_of_upload?`<div style="margin-top:6px;font-size:12.5px;color:#8a4b00;background:#fff4e5;border:1px solid #f1d2a8;border-radius:8px;padding:7px 9px"><b>Uploaded again — same mobile as ${u.repeat_of_order?'an order already entered ('+esc(u.repeat_of_order_summary||'')+')':'the upload above'}.</b> It is not on the call banner. If it is the same sale, press <b>Uploaded twice</b>. If it really is a second sale, enter it.</div>`:''}
         ${u.existing_order_id?`<div style="margin-top:6px;font-size:12.5px;color:#1c6b34;background:#e9f5ed;border:1px solid #bcdcc6;border-radius:8px;padding:7px 9px"><b>Looks already entered:</b> ${esc(u.existing_order_summary||'')}. Same mobile. If it is the same sale, link it — don't enter it again.</div>`:''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -439,9 +448,10 @@ async function loadPaperOrders(){
         <a class="btn2" style="text-decoration:none;font-weight:800" href="add-customer.html?paper=${encodeURIComponent(u.submission_id)}">${u.existing_order_id?'Different sale — enter it':'Enter the order →'}</a>
         ${ph?`<button type="button" class="btn2 photos" onclick="showPaperPhotos('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">\u{1F4F7} See the form</button>`:''}
         ${call}
+        ${u.repeat_of_order||u.repeat_of_upload?`<button type="button" class="btn2" style="background:#8a4b00;color:#fff;border-color:#8a4b00;font-weight:800" onclick="paperTwice('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">Uploaded twice</button>`:''}
         <button type="button" class="btn2" onclick="paperDismiss('${String(u.submission_id).replace(/[^A-Za-z0-9_-]/g,'')}')">Not a sale</button>
       </div>
-      <div style="flex-basis:100%;max-width:760px">${paperCallState(u)}</div>
+      ${u.repeat_of_order||u.repeat_of_upload?'':`<div style="flex-basis:100%;max-width:760px">${paperCallState(u)}</div>`}
     </div>`;
   };
   box.innerHTML = `<div style="background:#fff;border:1px solid #c9d6ee;border-left:5px solid #123c8a;border-radius:12px;padding:14px 16px;margin-bottom:16px">
@@ -459,36 +469,43 @@ async function loadPaperOrders(){
    (paper_confirmation_to_order), so the order never asks for the call again. ⚠ DO NOT REMOVE. */
 const PSHEET = {};   // ticks and notes survive the list refreshing
 function paperSid(x){ return String(x).replace(/[^A-Za-z0-9_-]/g,''); }
+function paperFacts(u,f){
+  const x=u.extracted||{};
+  if(f==='confirmed_happy_consultant') return 'Consultant: <b>'+esc(u.consultant_name||'not given — read it off the form')+'</b><br>';
+  if(f==='confirmed_order' || f==='confirmed_repayments') return 'Read it off the order form photos.<br>';
+  if(f==='confirmed_terms_email') return (u.form_email_status==='sent'
+      ? '<b style="color:#1c6b34">✓ Signed form and T&amp;Cs emailed'+(u.form_email_sent_at?' '+esc(new Date(u.form_email_sent_at).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',hour:'numeric',minute:'2-digit'})):'')+'</b>'+(u.email?' to '+esc(u.email):'')
+      : '<b style="color:#b4342e">⚠ The form and T&amp;Cs have not been emailed'+(u.form_email_error?' ('+esc(u.form_email_error)+')':'')+'</b>')+'<br>';
+  return '';
+}
 function paperCallState(u){
   const sid = paperSid(u.submission_id);
   if(u.call_status === 'accepted'){
     return `<div style="margin-top:8px;font-size:13px;color:#1c6b34;background:#e9f5ed;border:1px solid #bcdcc6;border-radius:8px;padding:8px 10px"><b>✓ Confirmation call done and accepted</b>${u.call_by?' by '+esc(u.call_by):''}${u.call_at?' · '+esc(new Date(u.call_at).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',hour:'numeric',minute:'2-digit'})):''}${u.call_ghl_id?' · recorded call linked':''}. <b>Now enter the order</b> — it goes in already accepted.</div>`;
   }
   const st = PSHEET[sid] || (PSHEET[sid] = { checks:{}, note:'' });
-  const box = (f, lbl) => `<label class="chk${st.checks[f]?' done':''}" style="font-size:13px;padding:8px 10px"><input type="checkbox"${st.checks[f]?' checked':''} onchange="paperTick('${sid}','${f}',this)">${lbl}</label>`;
+  const box = (f, lbl) => `<label class="chk${st.checks[f]?' done':''}" style="font-size:13px;padding:8px 10px;align-items:flex-start"><input type="checkbox"${st.checks[f]?' checked':''} onchange="paperTick('${sid}','${f}',this)"><span>${lbl}</span></label>`;
   const review = u.call_status === 'review'
     ? `<div style="margin:6px 0;font-size:12.5px;color:#8a4b00;background:#fff4e5;border:1px solid #f1d2a8;border-radius:8px;padding:7px 9px"><b>Sent to management review</b>${u.call_by?' by '+esc(u.call_by):''}. Decide before entering it: Accept below once it is sorted, or mark it 'Not a sale'.</div>` : '';
   return `<details style="margin-top:8px"${u.call_status==='review'||Object.keys(st.checks).length?' open':''}><summary style="cursor:pointer;font-size:13.5px;font-weight:700;color:#123c8a">\u{1F4CB} Confirmation call sheet — tick each item as you confirm it</summary>
     ${review}
     <div class="checks" style="margin-top:8px">
-      ${box('confirmed_income','Income')}${box('confirmed_affordability','Affordability')}
-      ${box('confirmed_understanding','Understanding of commitment')}${box('confirmed_happy_consultant','Happy with consultant')}
-      ${box('confirmed_direct_debit','Direct debit authority — read back the amount and day on the Ezidebit form; "did you agree to it yourself?"')}
-      ${box('no_dd','No direct debit on this sale (cash / paid in full)')}
+      ${CALL_POINTS.map(([f,lbl,ask])=>box(f, esc(lbl)+'<span style="display:block;font-weight:500;font-size:12.5px;margin-top:2px">'+paperFacts(u,f)+'<span style="color:#64728a">'+ask+'</span></span>')).join('')}
+      ${box('no_dd','No repayments on this sale (cash / paid in full) — use instead of 3')}
     </div>
     <textarea class="rvnote" id="pnote_${sid}" placeholder="Call notes — type as you talk." oninput="PSHEET['${sid}'].note=this.value" style="min-height:60px">${esc(st.note||'')}</textarea>
     <div class="actions" style="margin-top:8px">
       <button type="button" class="bigtick" style="padding:11px;font-size:15px" onclick="paperDecide('${sid}','accepted')"><span class="bx">✓</span> Accept</button>
       <button type="button" class="btn2 warn" onclick="paperDecide('${sid}','review')">Not accepted — send to review</button>
     </div>
-    <div class="stateline" id="pst_${sid}">Tick all four, plus the direct debit (or "no direct debit"), then Accept. Accept checks GHL for the recorded call.</div>
+    <div class="stateline" id="pst_${sid}">Tick all six (or "no repayments" in place of 3), then Accept. Accept checks GHL for the recorded call.</div>
   </details>`;
 }
 window.paperTick = function(sid, f, el){
   const st = PSHEET[sid] || (PSHEET[sid] = { checks:{}, note:'' });
   st.checks[f] = el.checked;
-  if(f==='no_dd' && el.checked) st.checks.confirmed_direct_debit = false;
-  if(f==='confirmed_direct_debit' && el.checked) st.checks.no_dd = false;
+  if(f==='no_dd' && el.checked) st.checks.confirmed_repayments = false;
+  if(f==='confirmed_repayments' && el.checked) st.checks.no_dd = false;
   el.closest('label').classList.toggle('done', el.checked);
   const det = el.closest('details'); if(det){ det.querySelectorAll('input[type=checkbox]').forEach(cb=>{
     const m = (cb.getAttribute('onchange')||'').match(/'(confirmed_[a-z_]+|no_dd)'/); if(m){ cb.checked = !!st.checks[m[1]]; cb.closest('label').classList.toggle('done', cb.checked); } }); }
@@ -532,9 +549,9 @@ window.paperDecide = async function(sid, status){
   const m = document.getElementById('pst_'+sid);
   const say = (t,c)=>{ if(m){ m.textContent=t; m.style.color=c||''; } };
   const k = st.checks;
-  const ddOk = k.confirmed_direct_debit || k.no_dd;
-  if(status==='accepted' && !(k.confirmed_income && k.confirmed_affordability && k.confirmed_understanding && k.confirmed_happy_consultant && ddOk)){
-    say('Tick all four items, and the direct debit (or "no direct debit"), before accepting.','#b4342e'); return;
+  const repOk = k.confirmed_repayments || k.no_dd;
+  if(status==='accepted' && !(k.confirmed_happy_consultant && k.confirmed_order && repOk && k.confirmed_affordability && k.confirmed_terms_email && k.confirmed_questions)){
+    say('Tick all six (or "no repayments" in place of 3) before accepting.','#b4342e'); return;
   }
   say('Checking GHL for the recorded call…');
   const call = await paperCheckCall(sid);
@@ -542,9 +559,9 @@ window.paperDecide = async function(sid, status){
     say('No recorded call to this customer was found in GHL since the upload. Make the call with "Call in GHL — recorded", then press Accept again. (A finished call can take a minute to show.)','#b4342e'); return;
   }
   say('Saving…');
-  const checks = { confirmed_income:!!k.confirmed_income, confirmed_affordability:!!k.confirmed_affordability,
-    confirmed_understanding:!!k.confirmed_understanding, confirmed_happy_consultant:!!k.confirmed_happy_consultant,
-    confirmed_direct_debit: k.no_dd ? null : !!k.confirmed_direct_debit };
+  const checks = { confirmed_happy_consultant:!!k.confirmed_happy_consultant, confirmed_order:!!k.confirmed_order,
+    confirmed_repayments: k.no_dd ? null : !!k.confirmed_repayments, confirmed_affordability:!!k.confirmed_affordability,
+    confirmed_terms_email:!!k.confirmed_terms_email, confirmed_questions:!!k.confirmed_questions };
   const note = ((document.getElementById('pnote_'+sid)||{}).value || st.note || '').trim() || null;
   const { error } = await sb.rpc('paper_upload_confirm', { p_submission:sid, p_status:status, p_checks:checks, p_call:call, p_note:note });
   if(error){ reportClientError('save the confirmation call on a paper order', error, sid); say("Couldn't save: "+(error.message||error),'#b4342e'); return; }
@@ -627,6 +644,14 @@ window.paperLink = async function(sid, orderId){
     alert('Could not link it: '+((error&&error.message)||'it may already have been linked')); }
   loadPaperOrders(); loadAll();
 };
+/* 16 Dec 2026: a consultant uploading the same form twice is not a second sale */
+window.paperTwice = async function(sid){
+  const u = PAPER_ROWS[sid] || {};
+  const why = 'uploaded twice — same mobile as ' + (u.repeat_of_order ? 'the order already entered ('+(u.repeat_of_order_summary||'')+')' : 'an earlier upload');
+  const { data, error } = await sb.rpc('paper_upload_dismiss', { p_submission:sid, p_reason:why });
+  if(error || data!==true){ reportClientError('mark a paper upload as uploaded twice', error||'not changed', sid); alert('Could not mark it: '+((error&&error.message)||'it may already have been entered or marked')); }
+  loadPaperOrders();
+};
 window.paperDismiss = async function(sid){
   const why = prompt('Why is this upload not a sale? (e.g. "uploaded twice", "re-uploaded with the customer\'s details", "customer cancelled at the door")');
   if(why===null) return;
@@ -664,10 +689,11 @@ async function loadAll(){
       const {data:cs}=await sb.from('sim_order_confirmations').select('*').in('order_id',ids.slice(i,i+200));
       (cs||[]).forEach(c=>CONF[c.order_id]=c);
     }
-    PAPER_AT={}; PAPER_PH={};
+    PAPER_AT={}; PAPER_PH={}; PAPER_EM={};
     for(let i=0;i<ids.length;i+=200){
-      const {data:pu}=await sb.from('paper_order_uploads').select('order_id,submitted_at,photos').in('order_id',ids.slice(i,i+200)).order('submitted_at');
+      const {data:pu}=await sb.from('paper_order_uploads').select('order_id,submitted_at,photos,email,form_email_status,form_email_sent_at').in('order_id',ids.slice(i,i+200)).order('submitted_at');
       (pu||[]).forEach(u=>{ if(!PAPER_AT[u.order_id] || u.submitted_at<PAPER_AT[u.order_id]) PAPER_AT[u.order_id]=u.submitted_at;
+        if(u.form_email_status==='sent' || !PAPER_EM[u.order_id]) PAPER_EM[u.order_id]={status:u.form_email_status,at:u.form_email_sent_at,email:u.email};
         if(Array.isArray(u.photos)&&u.photos.length) PAPER_PH[u.order_id]=(PAPER_PH[u.order_id]||[]).concat(u.photos); });
     }
     render();
@@ -774,20 +800,33 @@ function summaryHTML(o){
     +'<div class="p" style="font-weight:800;border-top:1px solid var(--line)"><span>Total</span><span>'+money(o.contract_value)+'</span></div></div>';
 }
 
+/* 16 Dec 2026: what the caller reads back for each point, from the order itself */
+function welcomeEmailLine(o){
+  const em=custOf(o).email; const when=t=>new Date(t).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+  const pe=PAPER_EM[o.id];
+  if(pe && pe.status==='sent') return '<b style="color:#1c6b34">✓ Signed form and T&amp;Cs emailed'+(pe.at?' '+esc(when(pe.at)):'')+'</b>'+(pe.email?' to '+esc(pe.email):'');
+  if(o.ghl_pushed_at) return '<b style="color:#1c6b34">✓ Welcome email with the T&amp;Cs sent '+esc(when(o.ghl_pushed_at))+'</b>'+(em?' to '+esc(em):'');
+  if(o.welcome_held_at) return '<b style="color:#8a6d1a">Not sent automatically</b> — '+esc(o.welcome_held_reason||'held');
+  if(!em) return '<b style="color:#b4342e">⚠ No email address on this customer</b> — get one on the call so the T&amp;Cs can be sent.';
+  return '<b style="color:#b4342e">⚠ No T&amp;C email recorded for this order</b> — check with them and send it from GHL.';
+}
+function pointFacts(o,f){
+  if(f==='confirmed_happy_consultant') return 'Consultant: <b>'+esc(o.consultant_name||'not recorded')+'</b>';
+  if(f==='confirmed_order') return itemsOf(o).map(i=>esc(i.product_name)+' × '+(i.quantity||1)).join(', ')+(itemsOf(o).length?' · ':'')+'total <b>'+money(o.contract_value)+'</b>';
+  if(f==='confirmed_repayments') return needsDD(o) ? ddReadBack(o) : 'No direct debit on this order — <b>'+esc(payLabel(o))+'</b>. Confirm how it is being paid.';
+  if(f==='confirmed_affordability'){ const [t]=afford(o); return 'Household income: <b>'+esc(householdTotal(o))+'</b> · affordability check '+t; }
+  if(f==='confirmed_terms_email') return welcomeEmailLine(o);
+  return '';
+}
 function pendingCard(o){
   const id=o.id;
   const dr=draftGet(id);                    /* 26 Oct: ticks and notes survive every refresh */
   const ck=f=>(dr.checks&&dr.checks[f])?' checked':'';
   const dn=f=>(dr.checks&&dr.checks[f])?' done':'';
-  const checks=CHECKS.map(([f,lbl])=>{
-    if(f==='confirmed_direct_debit'){
-      if(!needsDD(o)) return '<div class="chk" style="cursor:default;color:var(--sub);font-weight:500">Direct debit authority — not needed, no direct debit on this order</div>';
-      return '<label class="chk'+dn(f)+'" id="lab_'+f+'_'+id+'" style="align-items:flex-start"><input type="checkbox" class="conf-chk" data-order="'+id+'" data-field="'+f+'"'+ck(f)+' onchange="onCheck(\''+id+'\',this)">'
-        +'<span>Direct debit authority<span style="display:block;font-weight:500;font-size:13px;margin-top:3px">'+ddReadBack(o)
-        +'<br>Ask: <i>"Is that the right amount and day, and did you agree to the direct debit yourself?"</i></span></span></label>';
-    }
-    return '<label class="chk'+dn(f)+'" id="lab_'+f+'_'+id+'"><input type="checkbox" class="conf-chk" data-order="'+id+'" data-field="'+f+'"'+ck(f)+' onchange="onCheck(\''+id+'\',this)">'+esc(lbl)+'</label>';
-  }).join('');
+  const checks=CALL_POINTS.map(([f,lbl,ask])=>
+    '<label class="chk'+dn(f)+'" id="lab_'+f+'_'+id+'" style="align-items:flex-start"><input type="checkbox" class="conf-chk" data-order="'+id+'" data-field="'+f+'"'+ck(f)+' onchange="onCheck(\''+id+'\',this)">'
+      +'<span>'+esc(lbl)+'<span style="display:block;font-weight:500;font-size:13px;margin-top:3px">'+pointFacts(o,f)+'<br><span style="color:var(--sub)">'+ask+'</span></span></span></label>'
+  ).join('');
   const nChecks=CHECKS.filter(([f])=>f!=='confirmed_direct_debit'||needsDD(o)).length;
   const allTicked=CHECKS.filter(([f])=>f!=='confirmed_direct_debit'||needsDD(o)).every(([f])=>dr.checks&&dr.checks[f]);
   const cl = CLAIMS[id];
@@ -1102,7 +1141,9 @@ window.accept=async function(id){
   }
   setState(id,'Saving…');
   const note=((document.getElementById('note_'+id)||{}).value||'').trim()||null;
-  const row={order_id:id,...checks,...call,accepted:true,status:'accepted',called_by:me(),called_at:nowISO(),call_note:note,updated_at:nowISO()};
+  const o_=ORDERS.find(x=>x.id===id)||{};
+  /* the direct debit is agreed under "repayments" — kept in its old column too, for the record */
+  const row={order_id:id,...checks,confirmed_direct_debit:needsDD(o_)?!!checks.confirmed_repayments:false,...call,accepted:true,status:'accepted',called_by:me(),called_at:nowISO(),call_note:note,updated_at:nowISO()};
   const {error}=await upsertConf(row);
   if(error){ reportClientError('save the confirmation checklist / decision', error, id); setState(id,'Couldn\'t save: '+error.message,'#b4342e'); return; }
   try{ await sb.rpc('release_confirmation_call',{p_order:id}); }catch(e){ reportClientError('release the call claim (it expires by itself in ten minutes)', e, id); }
@@ -1215,10 +1256,36 @@ setInterval(function(){ if(!document.hidden){ loadPaperOrders(); loadCustomerEma
 
 /* the new-order banner + chime now live in live.js?v=6, so every screen gets them */
 
+/* ⚠ DO NOT REMOVE — 16 Dec 2026. CLICKING THE BANNER OPENS THAT CUSTOMER.
+   [stated] Nigel: "When they click on it, the details of the order are displayed in front of them
+   and they can make the call." The banner (live.js) links to #order-<id> or #paper-<upload>; this
+   switches to the right tab, brings the card to the top, outlines it, and opens the order form
+   photos beside it when there are any. */
+function goToHash(){
+  const m = /^#(order|paper)-(.+)$/.exec(location.hash||''); if(!m) return;
+  const ref = decodeURIComponent(m[2]); let el = null;
+  if(m[1]==='order'){
+    const o = ORDERS.find(x=>x.id===ref);
+    if(o && o.confirmation_status!==TAB && ['pending','review','accepted'].includes(o.confirmation_status)){ TAB=o.confirmation_status; render(); }
+    el = document.getElementById('card_'+ref);
+    if(el && (PAPER_PH[ref]||[]).length) showOrderPhotos(ref);
+  } else {
+    const sid = paperSid(ref); el = document.getElementById('paper_'+sid);
+    if(el){ const d = el.querySelector('details'); if(d) d.open = true; }
+    if(el && PAPER_ROWS[sid] && (PAPER_ROWS[sid].photos||[]).length) showPaperPhotos(sid);
+  }
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(_e){}
+  if(!el){ const l=document.getElementById('list'); if(l) l.insertAdjacentHTML('afterbegin','<div class="flag" id="hashGone"><span class="ic">ℹ</span><span>That customer is no longer waiting for a call — someone has already done it.</span></div>'); setTimeout(()=>{ const g=document.getElementById('hashGone'); if(g) g.remove(); }, 8000); return; }
+  el.scrollIntoView({ behavior:'smooth', block:'start' });
+  el.style.outline = '3px solid #1d4f91'; el.style.outlineOffset = '3px';
+  setTimeout(()=>{ el.style.outline=''; el.style.outlineOffset=''; }, 4000);
+}
+window.addEventListener('hashchange', goToHash);
+
 // Wait for auth.js to establish the session/client, then load.
 (function boot(){
   let n=0; const t=setInterval(()=>{ n++;
-    if(window.SIMTEC_USER || n>80){ clearInterval(t); loadAll(); loadMissedCalls(); loadUnfinished(); loadPaperOrders(); loadCustomerEmails();
+    if(window.SIMTEC_USER || n>80){ clearInterval(t); Promise.all([loadAll(), loadPaperOrders()]).then(goToHash); loadMissedCalls(); loadUnfinished(); loadCustomerEmails();
       wakeSound(); soundBar();
       document.addEventListener('click', function once(){ wakeSound(); soundBar(); }, { once:true }); }
   },50);

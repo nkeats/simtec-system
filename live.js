@@ -342,77 +342,23 @@
     return { mins: mins, label: (sameDay ? "today " : DAYS[t.getDay()] + " ") + clock };
   }
 
-  function renderAwaiting() {
-    var el = document.getElementById("simtecAwaiting");
-    var rows = AW.rows || [];
-    var key = rows.map(function (o) { return o.id; }).sort().join(",");
-    if (!rows.length || AW.dismissedKey === key) { if (el) el.remove(); tidyStack(); return; }
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "simtecAwaiting";
-      stripStack().appendChild(el);
-    }
-    var here = /confirmation\.html/i.test(location.pathname);
-    el.style.cssText =
-      "position:relative;margin:0;box-sizing:border-box;width:100%;color:#fff;padding:9px 18px;background:#1d4f91;" +
-      "display:flex;align-items:center;gap:14px;box-shadow:0 3px 12px rgba(0,0,0,.25);" +
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-    var ctl = 'font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;margin:0;width:auto;' +
-              'display:inline-block;box-sizing:border-box;flex:0 0 auto;white-space:nowrap;';
-    var lines = rows.slice(0, 4).map(function (o) {
-      var s = awSince(o);
-      return "<b>" + esc(ipName(o)) + "</b> (" + esc(o.consultant_name || "no consultant") + ") · waiting since " +
-             s.label + " · " + ipAge(s.mins);
-    });
-    if (rows.length > 4) lines.push("and " + (rows.length - 4) + " more");
-    if (CONFIRM_ONLY) lines = [oneLine(rows, ipName)];
-    var head = rows.length === 1 ? "Confirmation call needed" : rows.length + " confirmation calls needed";
-    el.innerHTML =
-      '<button type="button" id="simtecAwaitingX" style="' + ctl + 'background:transparent;border:1px solid #fff;color:#fff;' +
-      'border-radius:8px;padding:6px 12px;cursor:pointer">Dismiss</button>' +
-      '<div style="margin:0;flex:1;font-size:13px;line-height:1.35"><div style="margin:0;font-weight:800;font-size:14px">' + head + "</div>" +
-      lines.join("<br>") + "</div>" +
-      (here ? "" :
-        '<a href="confirmation.html" style="' + ctl + 'background:#fff;color:#1d4f91;border-radius:8px;padding:7px 14px;' +
-        'font-weight:700;text-decoration:none">Open confirmation calls</a>');
-    document.getElementById("simtecAwaitingX").onclick = function () { AW.dismissedKey = key; el.remove(); tidyStack(); };
-  }
-
-  function refreshAwaiting() {
-    var sb = IP.client;
-    if (!sb || AW.failed) return;
-    sb.from("sim_orders")
-      .select("id, created_at, confirmation_pending_at, consultant_name, sim_customers(first_name,last_name)")
-      .eq("confirmation_status", "pending")
-      .is("cancelled_at", null)
-      .order("created_at", { ascending: true })
-      .then(function (r) {
-        if (r && r.error) {
-          AW.failed = true;
-          report("read the orders waiting for a confirmation call", r.error);
-          return;
-        }
-        AW.rows = (r && r.data) || [];
-        renderAwaiting();
-      })
-      .catch(function (e) { report("read the orders waiting for a confirmation call", e); });
-  }
   /* ---------------------------------------------------------------
-     PAPER ORDER IN — CONFIRMATION CALL NEEDED. 15 Dec 2026. [stated] Nigel:
-     "when a paper order comes in, the banner needs to show across all screens.
-     It needs to alert the ladies that a confirmation call is required."
-     A paper upload is not an order yet, so the blue strip (pending orders)
-     could not see it until someone had typed it in. This lists every upload
-     still to be entered — the SAME list as the Confirmation page and Home
-     (v_paper_orders_to_enter) — on every office screen, until it is entered,
-     linked to the order already typed in, or dismissed on the Confirmation page.
-     ⚠ BUILT FROM THE DATABASE, NOT FROM EVENTS, like the blue strip.
-     ⚠ Chimes ONCE PER UPLOAD PER COMPUTER (remembered across pages), so moving
-       between screens does not ring again. Checked on hidden tabs too.
-     ⚠ Office only: the table's row security returns nothing to anyone else,
-       so the strip simply never appears for them. DO NOT REMOVE.
+     ⚠ DO NOT REMOVE — 16 Dec 2026. ONE CONFIRMATION-CALL BANNER.
+     [stated] Nigel: "we now have three banners all relating to the same order. Can we
+     simplify this. All I want is when an order comes in, a banner comes up notifying staff
+     to make a confirmation call. When they click on it, the details of the order are
+     displayed in front of them and they can make the call."
+     This replaces the blue "confirmation call needed" strip (entered orders) and the teal
+     "paper order in" strip (QR uploads). Both now come from ONE database list,
+     v_confirmation_calls_due, which has one row per CUSTOMER: an entered order waiting
+     for its call, or a paper upload not yet entered. A second upload of the same form, or
+     an upload whose order is already entered, is folded in there — never a second banner.
+     Every name is a link straight to that customer on the Confirmation calls page.
+     ⚠ Built from the database, not events: it shows until the call is recorded.
+     ⚠ Chimes once per new PAPER upload per computer (iPad sales already chime with the
+       green new-order banner, so they are not chimed twice).
      --------------------------------------------------------------- */
-  var PP = { rows: [], dismissedKey: null, failed: false };
+  var CD = { rows: [], dismissedKey: null, failed: false };
   var PP_KEY = "simtec_paper_chimed";
   function ppChimed() { try { return JSON.parse(localStorage.getItem(PP_KEY) || "{}") || {}; } catch (e) { return {}; } }
   function ppRemember(ids) {
@@ -423,79 +369,83 @@
       localStorage.setItem(PP_KEY, JSON.stringify(m));
     } catch (e) {}
   }
-  function ppName(u) {
-    return [u.first_name, u.last_name].filter(Boolean).join(" ") || u.name || "Name not read yet";
+  function cdName(r) { return r.customer || "Name not read yet"; }
+  function cdLink(r) {
+    return "confirmation.html#" + (r.kind === "paper" ? "paper-" : "order-") + encodeURIComponent(r.ref);
   }
-  function renderPaper() {
-    var el = document.getElementById("simtecPaper");
-    var rows = PP.rows || [];
-    var key = rows.map(function (u) { return u.submission_id; }).sort().join(",");
-    if (!rows.length || PP.dismissedKey === key) { if (el) el.remove(); tidyStack(); return; }
-    if (!el) { el = document.createElement("div"); el.id = "simtecPaper"; stripStack().insertBefore(el, stripStack().firstChild); }
-    var here = /confirmation\.html/i.test(location.pathname);
+  function renderCalls() {
+    var el = document.getElementById("simtecCalls");
+    var rows = CD.rows || [];
+    var key = rows.map(function (r) { return r.kind + ":" + r.ref + ":" + r.step; }).sort().join(",");
+    if (!rows.length || CD.dismissedKey === key) { if (el) el.remove(); tidyStack(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "simtecCalls"; stripStack().insertBefore(el, stripStack().firstChild); }
     el.style.cssText =
-      "position:relative;margin:0;box-sizing:border-box;width:100%;color:#fff;padding:9px 18px;background:#0f6b63;" +
+      "position:relative;margin:0;box-sizing:border-box;width:100%;color:#fff;padding:9px 18px;background:#1d4f91;" +
       "display:flex;align-items:center;gap:14px;box-shadow:0 3px 12px rgba(0,0,0,.25);" +
       "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
     var ctl = 'font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;margin:0;width:auto;' +
               'display:inline-block;box-sizing:border-box;flex:0 0 auto;white-space:nowrap;';
-    var lines = rows.slice(0, 4).map(function (u) {
-      var s = awSince({ created_at: u.submitted_at });
-      return "<b>" + esc(ppName(u)) + "</b> (" + esc(u.consultant_name || "no consultant") + ") · uploaded " +
+    var toCall = rows.filter(function (r) { return r.step === "call"; });
+    var toEnter = rows.filter(function (r) { return r.step === "enter"; });
+    var line = function (r) {
+      var s = awSince({ created_at: r.since });
+      return '<a href="' + cdLink(r) + '" style="color:#fff;text-decoration:underline"><b>' + esc(cdName(r)) + "</b></a> (" +
+             esc(r.consultant_name || "no consultant") + ") · " + (r.kind === "paper" ? "paper order · " : "") +
              s.label + " · " + ipAge(s.mins) +
-             (u.call_status === "accepted" ? " · <i>call done and accepted — enter the order</i>"
-              : u.call_status === "review" ? " · <i>sent to management review</i>"
-              : u.existing_order_id ? " · <i>looks already entered — link it on the Confirmation page</i>" : "");
-    });
+             (r.step === "enter" ? " · <i>call done and accepted — enter the order</i>" : "");
+    };
+    var lines = rows.slice(0, 4).map(line);
     if (rows.length > 4) lines.push("and " + (rows.length - 4) + " more");
-    if (CONFIRM_ONLY) lines = [oneLine(rows, ppName)];
-    /* 16 Dec: the call comes FIRST on a paper sale, then the order is entered — the banner says which
-       step is next. Still to call → "confirmation call needed"; all called and accepted → "enter it". */
-    var toCall = rows.filter(function (u) { return u.call_status !== "accepted"; }).length;
-    var head = toCall
-      ? (toCall === 1 ? "\uD83D\uDCC4 Paper order in — confirmation call needed"
-                      : "\uD83D\uDCC4 " + toCall + " paper orders in — confirmation calls needed")
-      : (rows.length === 1 ? "\uD83D\uDCC4 Paper order called and accepted — enter the order"
-                           : "\uD83D\uDCC4 " + rows.length + " paper orders called and accepted — enter them");
-    var onlyOne = (!toCall && rows.length === 1 && !rows[0].existing_order_id);
+    if (CONFIRM_ONLY) lines = [oneLine(rows, cdName)];
+    var head = toCall.length
+      ? (toCall.length === 1 ? "Confirmation call needed" : toCall.length + " confirmation calls needed")
+      : (toEnter.length === 1 ? "Called and accepted — enter the order" : toEnter.length + " called and accepted — enter them");
+    var first = toCall[0] || toEnter[0];
+    var btnHref = first.step === "enter" ? "add-customer.html?paper=" + encodeURIComponent(first.ref) : cdLink(first);
+    var btnTxt = first.step === "enter" ? "Enter the order →" : (rows.length === 1 ? "Open and call →" : "Open the first →");
     el.innerHTML =
-      '<button type="button" id="simtecPaperX" style="' + ctl + 'background:transparent;border:1px solid #fff;color:#fff;' +
+      '<button type="button" id="simtecCallsX" style="' + ctl + 'background:transparent;border:1px solid #fff;color:#fff;' +
       'border-radius:8px;padding:6px 12px;cursor:pointer">Dismiss</button>' +
       '<div style="margin:0;flex:1;font-size:13px;line-height:1.35"><div style="margin:0;font-weight:800;font-size:14px">' + head + "</div>" +
       lines.join("<br>") + "</div>" +
-      (onlyOne
-        ? '<a href="add-customer.html?paper=' + encodeURIComponent(rows[0].submission_id) + '" style="' + ctl + 'background:#fff;color:#0f6b63;border-radius:8px;padding:7px 14px;' +
-          'font-weight:700;text-decoration:none">Enter the order \u2192</a>'
-        : here ? "" :
-        '<a href="confirmation.html" style="' + ctl + 'background:#fff;color:#0f6b63;border-radius:8px;padding:7px 14px;' +
-        'font-weight:700;text-decoration:none">Open confirmation calls</a>');
-    document.getElementById("simtecPaperX").onclick = function () { PP.dismissedKey = key; el.remove(); tidyStack(); };
+      '<a id="simtecCallsGo" href="' + btnHref + '" style="' + ctl + 'background:#fff;color:#1d4f91;border-radius:8px;padding:7px 14px;' +
+      'font-weight:700;text-decoration:none">' + btnTxt + "</a>";
+    document.getElementById("simtecCallsX").onclick = function () { CD.dismissedKey = key; el.remove(); tidyStack(); };
+    /* already on the Confirmation page: open the card in place instead of reloading */
+    if (/confirmation\.html/i.test(location.pathname)) {
+      el.querySelectorAll('a[href^="confirmation.html#"]').forEach(function (a) {
+        a.onclick = function (ev) { ev.preventDefault(); location.hash = a.getAttribute("href").split("#")[1]; };
+      });
+    }
   }
-  function refreshPaper() {
+  function refreshCalls() {
     var sb = IP.client;
-    if (!sb || PP.failed) return;
-    sb.from("v_paper_orders_to_enter")
-      .select("submission_id, submitted_at, consultant_name, first_name, last_name, name, existing_order_id, call_status")
-      .order("submitted_at", { ascending: true }).limit(50)
+    if (!sb || CD.failed) return;
+    sb.from("v_confirmation_calls_due")
+      .select("kind, ref, customer, consultant_name, since, step")
+      .order("since", { ascending: true }).limit(100)
       .then(function (r) {
         if (r && r.error) {
           // Pages used by people who are not office staff simply never show it.
-          if (!/permission|does not exist|schema cache/i.test(r.error.message || "")) report("read the paper orders waiting for a call", r.error);
-          PP.failed = true; return;
+          if (!/permission|does not exist|schema cache/i.test(r.error.message || "")) report("read the customers waiting for a confirmation call", r.error);
+          CD.failed = true; return;
         }
-        PP.rows = (r && r.data) || [];
+        CD.rows = (r && r.data) || [];
         var done = ppChimed();
-        var fresh = PP.rows.filter(function (u) { return !done[u.submission_id]; });
-        renderPaper();
+        var fresh = CD.rows.filter(function (x) { return x.kind === "paper" && !done[x.ref]; });
+        renderCalls();
         if (fresh.length) {
-          ppRemember(fresh.map(function (u) { return u.submission_id; }));
-          chime(); flashTitle(ppName(fresh[0]), "\uD83D\uDCC4 PAPER ORDER — CALL NEEDED");
+          ppRemember(fresh.map(function (x) { return x.ref; }));
+          chime(); flashTitle(cdName(fresh[0]), "📞 CONFIRMATION CALL NEEDED");
         }
       })
-      .catch(function (e) { report("read the paper orders waiting for a call", e); });
+      .catch(function (e) { report("read the customers waiting for a confirmation call", e); });
   }
+  /* the old names are still called by the realtime handlers below */
+  function refreshAwaiting() { refreshCalls(); }
+  function refreshPaper() { refreshCalls(); }
 
-  function refreshStrips() { if (IN_FRAME) return; refreshInProgress(); refreshAwaiting(); refreshCallbacks(); refreshPaper(); }
+  function refreshStrips() { if (IN_FRAME) return; refreshInProgress(); refreshCalls(); refreshCallbacks(); }
 
   /* ---------------------------------------------------------------
      CALL-BACKS AT A SET TIME — 26 Oct 2026. [stated] Nigel: "we also

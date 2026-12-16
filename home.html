@@ -6,7 +6,7 @@
 <title>Simtec — Operating System</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
-<script src="live.js?v=9" defer></script>
+<script src="live.js?v=10" defer></script>
 <style>
   :root{
     --navy:#111f3d; --navy2:#1a2c53; --navy3:#24386a; --gold:#c6a15b; --gold2:#d9be86;
@@ -755,15 +755,14 @@ setInterval(function(){ if(!document.hidden) loadDesk(); }, 300000);
 
 /* 12 Dec 2026: confirmation calls waiting = orders not yet confirmed + paper orders
    uploaded through the QR form and not yet entered (they show on the same page). */
+/* 16 Dec 2026: counted from v_confirmation_calls_due — the SAME one-row-per-customer list the
+   banner uses, so a form uploaded twice or an upload already entered is never counted twice. */
 async function loadConf(){
   try{
-    const [o,p]=await Promise.all([
-      sb.from("sim_orders").select("id",{count:"exact",head:true}).eq("confirmation_status","pending").neq("order_status","cancelled"),
-      sb.from("v_paper_orders_to_enter").select("submission_id",{count:"exact",head:true})
-    ]);
-    if(o.error) throw o.error; if(p.error) throw p.error;
-    const n=(o.count||0)+(p.count||0);
-    setTask("tConf", n, n ? [o.count?o.count+" to call":"", p.count?p.count+" paper to enter":""].filter(Boolean).join(" · ") : "all confirmed", true);
+    const {data,error}=await sb.from("v_confirmation_calls_due").select("step").limit(500);
+    if(error) throw error;
+    const rows=data||[], call=rows.filter(r=>r.step==="call").length, enter=rows.length-call;
+    setTask("tConf", rows.length, rows.length ? [call?call+" to call":"", enter?enter+" called — to enter":""].filter(Boolean).join(" · ") : "all confirmed", true);
   }catch(e){ setTask("tConf", null, "couldn't count them — open the page"); }
 }
 loadConf();
@@ -827,7 +826,9 @@ async function loadPaperStrip(){
   const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   try{
     const {data,error}=await sb.from("v_paper_orders_to_enter")
-      .select("submission_id,submitted_at,first_name,last_name,name,consultant_name,extracted").order("submitted_at").limit(200);
+      .select("submission_id,submitted_at,first_name,last_name,name,consultant_name,extracted")
+      .is("repeat_of_order",null).is("repeat_of_upload",null)   /* 16 Dec: a form uploaded twice is one sale */
+      .order("submitted_at").limit(200);
     if(error) throw error;
     const rows=data||[];
     if(!rows.length){ el.hidden=true; return; }
