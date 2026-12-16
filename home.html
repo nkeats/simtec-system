@@ -245,10 +245,16 @@
       <div class="todo">
         <a class="task" id="tDesk" href="arrears-desk.html"><div class="n">–</div><div class="l">Arrears calls</div><div class="s">loading…</div></a>
         <a class="task" id="tConf" href="confirmation.html"><div class="n">–</div><div class="l">Confirmation calls</div><div class="s">loading…</div></a>
-        <a class="task" id="tMissed" href="confirmation.html"><div class="n">–</div><div class="l">Missed calls</div><div class="s">loading…</div></a>
+        <a class="task" id="tMissed" href="#callsBox"><div class="n">–</div><div class="l">Missed calls</div><div class="s">loading…</div></a>
         <a class="task" id="tRemind" href="#remindBox"><div class="n">–</div><div class="l">Reminders</div><div class="s">loading…</div></a>
         <a class="task" id="tMail" href="email-inbox.html"><div class="n">–</div><div class="l">Customer emails</div><div class="s">loading…</div></a>
       </div>
+
+      <!-- 16 Dec 2026 [stated] Nigel: "I need the calls to be returned to be on the home screen.
+           They are lost in the system at the moment." The missed-call list (unanswered on
+           09 886 9897) now sits here, with the same Called back button the Confirmation
+           page has. Hidden only when nothing is waiting; if it cannot load it SAYS so. -->
+      <div id="callsBox" style="display:none;margin-bottom:22px"></div>
 
       <!-- OFFICE REMINDERS (22 Oct 2026): what the office has to do for a customer, by date.
            Added on the customer page; due and overdue ones show here until someone ticks Done. -->
@@ -761,7 +767,57 @@ async function loadConf(){
   }catch(e){ setTask("tConf", null, "couldn't count them — open the page"); }
 }
 loadConf();
-setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); loadPaperStrip(); } }, 120000);
+setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); loadPaperStrip(); loadCallsBox(); } }, 120000);
+
+/* 16 Dec 2026: calls to return, on the home screen. Same view (v_missed_calls) and same
+   RPC (missed_call_returned) as confirmation.html, so ticking one off here or there is the
+   same tick, and it is written into the customer's contact history. */
+async function loadCallsBox(){
+  const box=document.getElementById("callsBox"); if(!box) return;
+  const { data, error } = await sb.from("v_missed_calls").select("*")
+    .is("returned_at", null).order("called_at",{ascending:false}).limit(50);
+  if(error){
+    if(typeof reportClientError==="function") reportClientError("load the calls to return on the home page", error);
+    box.style.display="block";
+    box.innerHTML='<div style="background:#fdecec;border:1px solid #e0b4b0;border-radius:12px;padding:12px 16px;color:#b4342e"><b>Could not load the calls to return.</b> '+esc(error.message||String(error))+' — open the <a href="confirmation.html">Confirmation calls</a> page.</div>';
+    return;
+  }
+  const calls=data||[];
+  if(!calls.length){ box.style.display="none"; box.innerHTML=""; return; }
+  const row=c=>{
+    const when=new Date(c.called_at).toLocaleString("en-NZ",{timeZone:"Pacific/Auckland",weekday:"short",hour:"numeric",minute:"2-digit"});
+    const old=c.hours_ago>24;
+    const again=c.calls_this_week>1?`<span style="background:#fdecec;color:#b4342e;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:700;margin-left:6px">rang ${c.calls_this_week}\u00D7</span>`:"";
+    return `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-top:1px solid #eef1f5;padding:9px 2px">
+      <div style="flex:1;min-width:180px"><b>${esc(c.caller_name||c.customer||"Unknown caller")}</b>${again}
+        <div style="font-size:12px;color:#64728a">${c.customer?"customer"+(c.suburb?" \u00B7 "+esc(c.suburb):""):"not in the book"}</div></div>
+      <a href="tel:${esc(String(c.phone||"").replace(/\s/g,""))}" style="color:#123c8a;font-weight:700;text-decoration:none;font-size:15px;min-width:120px">${esc(c.phone)}</a>
+      <div style="font-size:12.5px;color:${old?"#b4342e":"#64728a"};min-width:110px">${esc(when)}${old?" \u00B7 over a day ago":""}</div>
+      <div style="white-space:nowrap">
+        ${c.customer_id?`<a href="customer-detail.html?cust=${encodeURIComponent(c.customer_id)}" style="color:#123c8a;font-size:12.5px;margin-right:10px;text-decoration:none">Open</a>`:""}
+        <button data-id="${esc(c.id)}" onclick="homeCalledBack(this)" style="background:#1c6b34;color:#fff;border:none;border-radius:7px;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer">Called back</button>
+      </div></div>`;
+  };
+  box.style.display="block";
+  box.innerHTML=`<div style="background:#fff;border:1px solid #e0b4b0;border-left:5px solid #b4342e;border-radius:12px;padding:12px 16px">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+        <div style="font-size:16px;font-weight:800;color:#b4342e">\u260E\uFE0F ${calls.length} call${calls.length==1?"":"s"} to return</div>
+        <div style="font-size:12.5px;color:#64728a">Unanswered on 09 886 9897. Ring them, then press Called back.</div>
+      </div>${calls.map(row).join("")}</div>`;
+}
+window.homeCalledBack=async function(btn){
+  btn.disabled=true; btn.textContent="Saving\u2026";
+  const { data, error } = await sb.rpc("missed_call_returned",{ p_id: btn.dataset.id, p_outcome:"spoke" });
+  const err = error ? (error.message||String(error)) : (data && data.ok===false ? data.error : null);
+  if(err){
+    if(typeof reportClientError==="function") reportClientError("mark a missed call as returned (home page)", err);
+    btn.disabled=false; btn.textContent="Called back";
+    btn.insertAdjacentHTML("afterend",'<div style="color:#b4342e;font-size:12px;margin-top:4px">Not saved: '+esc(err)+'</div>');
+    return;
+  }
+  loadCallsBox(); loadStrip();
+};
+loadCallsBox();
 
 /* 13 Dec 2026: the highlighted strip — paper orders waiting to be called and entered.
    Same list as the Confirmation page (v_paper_orders_to_enter). If it cannot be read it

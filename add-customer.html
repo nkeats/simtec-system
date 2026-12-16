@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simtec — Add Customer / Sale</title>
-<!-- SIMTEC_BUILD: add-customer 2026-12-16-01 (+ paper call done first: the call made on the upload moves onto the order; + live.js office strips; + paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
+<!-- SIMTEC_BUILD: add-customer 2026-12-16-02 (+ account note, same field as the iPad's; + paper call done first: the call made on the upload moves onto the order; + live.js office strips; + paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
 <script src="live.js?v=9" defer></script>
@@ -236,6 +236,13 @@
         <button type="button" class="ghost" onclick="addNoteLine(FREE_PILLOW_NOTE)">+ Free pillow</button>
       </div>
       <textarea id="delNote" rows="2" maxlength="500" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #cbd4df;border-radius:8px" placeholder="e.g. FREE Queen protector — not charged"></textarea>
+    </div>
+    <!-- 16 Dec 2026 [stated] Nigel: manual paper sales need the same two notes as the iPad.
+         The account note saves to consultant_account_note — the field the iPad's account
+         set-up note fills — so it shows on the Confirmation calls screen exactly as an iPad one does. -->
+    <div style="margin-top:12px">
+      <label for="acctNote">Account note <span style="font-weight:400;color:#6b7685">— anything about the account or payments the office should know (shows on the confirmation call)</span></label>
+      <textarea id="acctNote" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #cbd4df;border-radius:8px;margin-top:6px" placeholder="e.g. Customer gets paid fortnightly on Thursdays"></textarea>
     </div>
   </div>
 
@@ -712,6 +719,7 @@ async function save(){
       order_status:"active",
       paid_in_full: method==="pay_in_full",
       consultant_delivery_note: ($("delNote").value.trim()||null),
+      consultant_account_note:  ($("acctNote").value.trim()||null),
       discount_amount: discAmt,
       discount_reason: discAmt>0 ? discWhy : null,
       // 27 Oct: the same fields the iPad writes for applicant 2 (joint_purchase + the three second_*)
@@ -837,7 +845,7 @@ function clearForm(){
   // reset — no field is left carrying data from the last customer, which is how a
   // half-filled or duplicate order slips through.
   ["first","last","mobile","email","address","city","postcode","payerRef",
-   "contract","firstPay","payAmount","deposit","pillow","delivery","delNote","discount","discountReason","eziTotal",
+   "contract","firstPay","payAmount","deposit","pillow","delivery","delNote","acctNote","discount","discountReason","eziTotal",
    "a2first","a2last","a2mobile","a2email","regStart"].forEach(id=>{
      const el=$(id); if(el) el.value="";
   });
