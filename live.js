@@ -134,7 +134,79 @@
       o.start(AC.currentTime + n[1]); o.stop(AC.currentTime + n[1] + 0.45);
     });
   }
-  document.addEventListener("click", function () { wakeAudio(); }, { once: true });
+  /* ⚠ DO NOT REMOVE — 18 Dec 2026. THE SOUND SWITCH, ON EVERY OFFICE SCREEN.
+     [stated] Nigel: "i have a speaker plugged into lesinas laptop in the office.
+     as a test can we play a sound for when a confirmation call is required".
+     The on/off switch used to be on the home screen; the 12 Dec home rewrite
+     dropped it, so nobody could turn the chime on and every confirmation call
+     arrived silently while the confirmation page still said "turn it on from
+     the home screen". It now lives here, so it cannot fall off one page again.
+     It shows only to people who can see the confirmation-call banners (it is
+     drawn after that read succeeds), never inside a frame, never on paper.
+       off            -> "Turn sound on" (plays the chime at once, as the test)
+       on, asleep     -> browsers allow sound only after a click: any click wakes it
+       on and working -> "Test" plays the chime, "Turn off" turns it off */
+  var PILL_ON = false;
+  function soundPill() {
+    if (IN_FRAME || !document.body) return;
+    PILL_ON = true;
+    var el = document.getElementById("simtecSound");
+    if (!el) {
+      el = document.createElement("div"); el.id = "simtecSound";
+      el.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:10000;background:#122347;color:#fff;" +
+        "border-radius:999px;padding:6px 6px 6px 14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;" +
+        "box-shadow:0 2px 10px rgba(0,0,0,.25);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif";
+      el.addEventListener("click", function (ev) {
+        var a = ev.target && ev.target.getAttribute ? ev.target.getAttribute("data-a") : null;
+        if (a === "on") {
+          try { localStorage.setItem("simtec_order_sound", "on"); } catch (e) {}
+          startSound();
+        } else if (a === "test") {
+          startSound();
+        } else if (a === "off") {
+          try { localStorage.setItem("simtec_order_sound", "off"); } catch (e) {}
+          soundPill();
+        }
+      });
+      document.body.appendChild(el);
+    }
+    var on = soundOn(), live = on && AC && AC.state === "running";
+    var b = "border:none;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;";
+    if (live) {
+      el.innerHTML = '<span>\uD83D\uDD14 Call sound on</span>' +
+        '<button data-a="test" style="' + b + 'background:#c6a15b;color:#1a2334">Test</button>' +
+        '<button data-a="off" style="' + b + 'background:transparent;color:#cfd6e4">Turn off</button>';
+    } else if (on) {
+      el.innerHTML = '<span style="padding-right:8px">\uD83D\uDD15 Sound is on but asleep \u2014 click anywhere to wake it</span>';
+    } else {
+      el.innerHTML = '<span>\uD83D\uDD15 Call sound is off</span>' +
+        '<button data-a="on" style="' + b + 'background:#c6a15b;color:#1a2334">Turn sound on</button>';
+    }
+  }
+  // a click is what browsers need before sound can play: wake it, chime, then redraw
+  function startSound() {
+    if (!soundOn()) { soundPill(); return; }
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      var go = function () { chime(); soundPill(); };
+      if (AC.state === "suspended" && AC.resume) AC.resume().then(go, function () { soundPill(); });
+      else go();
+    } catch (e) { report("turn the call sound on", e); soundPill(); }
+  }
+  // any click on the page wakes sleeping sound (was once-only; a reload put it back to sleep)
+  document.addEventListener("click", function () {
+    if (!soundOn() || (AC && AC.state === "running")) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.resume) AC.resume().then(function () { if (PILL_ON) soundPill(); }, function () {});
+    } catch (e) {}
+  });
+  // the confirmation page's own bottom bar pointed at a switch that no longer exists
+  try {
+    var hs = document.createElement("style");
+    hs.textContent = "#sndBar{display:none!important}@media print{#simtecSound{display:none!important}}";
+    (document.head || document.documentElement).appendChild(hs);
+  } catch (e) {}
 
   var TITLE_TIMER = null;
   function flashTitle(name, label) {
@@ -431,6 +503,7 @@
           CD.failed = true; return;
         }
         CD.rows = (r && r.data) || [];
+        soundPill();          // 18 Dec: the switch shows to whoever can see these banners
         var done = ppChimed();
         var fresh = CD.rows.filter(function (x) { return x.kind === "paper" && !done[x.ref]; });
         renderCalls();
