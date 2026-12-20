@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simtec — Add Customer / Sale</title>
-<!-- SIMTEC_BUILD: add-customer 2026-12-16-02 (+ account note, same field as the iPad's; + paper call done first: the call made on the upload moves onto the order; + live.js office strips; + paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
+<!-- SIMTEC_BUILD: add-customer 2026-12-21-01 (+ existing-customer check on mobile, email AND full name; + account note, same field as the iPad's; + paper call done first: the call made on the upload moves onto the order; + live.js office strips; + paper-order mode: the QR photos beside the form, details pre-filled, upload linked to the order; consultant matched from the name written on the form) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2"></script>
 <script src="auth.js?v=3" data-roles="admin,manager,office"></script>
 <script src="live.js?v=10" defer></script>
@@ -500,9 +500,14 @@ $("mobile").addEventListener("input", ()=>{
    existing_customer_match — so a "replaces" lands on the Health check's
    cancel-earlier list exactly as an iPad sale does. Fails OPEN: if the check
    cannot run, the sale can still be saved, and the page says the check failed. */
+/* ⚠ DO NOT REMOVE — 21 Dec 2026. MORE THAN ONE VARIABLE. [stated] Nigel: "we need to check for
+   duplicates on more than one variable". Mareta Tutai was keyed in twice from two paper uploads; the
+   second had her OLD mobile, so this mobile-only check saw a stranger. It now also matches the same
+   EMAIL or the same FULL NAME (staff_existing_customer_v2), runs when any of the four is typed, and
+   says what matched. Families share phones and emails, so the third answer says so. */
 const EXIST_CHOICES={replaces:'It REPLACES their earlier order (an upgrade or change)',
                      additional:'It is an EXTRA purchase — they keep the earlier order too',
-                     different_person:'It is a DIFFERENT person who uses the same phone'};
+                     different_person:'It is a DIFFERENT person (only shares a phone, email or name)'};
 let DUPES=[], dupeTimer=null, EXIST_NEED=false, EXIST_CHOICE=null, dupeSeq=0;
 function hideDupe(){ DUPES=[]; EXIST_NEED=false; EXIST_CHOICE=null; const w=$("dupeWarn"); if(w) w.style.display="none"; const c=$("conWarn"); if(c) c.style.display="none"; }
 function chooseExisting(k){
@@ -512,11 +517,19 @@ function chooseExisting(k){
     b.style.background=on?'#8a5a12':'#fff'; b.style.color=on?'#fff':'#8a5a12';
     b.textContent=(on?'✓ ':'')+EXIST_CHOICES[b.dataset.ex]; });
 }
+function dupeOthers(){
+  const em=($("email").value||"").trim().toLowerCase(), f=($("first").value||"").trim(), l=($("last").value||"").trim();
+  return { em: em.includes("@") ? em : null, f: (f && l) ? f : null, l: (f && l) ? l : null };
+}
 function scheduleDupeCheck(e164, flag){
   clearTimeout(dupeTimer);
-  if(flag!=="ok"){ hideDupe(); return; }
-  dupeTimer=setTimeout(()=>checkDupe(e164), 450);   // wait until they stop typing
+  const o=dupeOthers();
+  if(flag!=="ok" && !o.em && !o.f){ hideDupe(); return; }
+  dupeTimer=setTimeout(()=>checkDupe(flag==="ok"?e164:null), 450);   // wait until they stop typing
 }
+// 21 Dec 2026: the name and email fields re-run the check too
+["first","last","email"].forEach(id=>$(id).addEventListener("input", ()=>{
+  const {e164,flag}=normNZ($("mobile").value); scheduleDupeCheck(e164, flag); }));
 async function checkDupe(e164){
   const seq=++dupeSeq;
   // Is this number already on file for someone who IS a consultant? Their own
@@ -524,7 +537,7 @@ async function checkDupe(e164){
   // name match against the active consultant list is what we have to go on —
   // consultants have no phone number stored anywhere else.
   try{
-    const {data:cs}=await sb.from("sim_customers").select("id,first_name,last_name").eq("mobile",e164);
+    const {data:cs}= e164 ? await sb.from("sim_customers").select("id,first_name,last_name").eq("mobile",e164) : {data:[]};
     if(seq!==dupeSeq) return;
     const conHit=(cs||[]).filter(c=>CONSULTANT_NAMES.some(n=>normName(n)===normName([c.first_name,c.last_name].filter(Boolean).join(" "))));
     if(conHit.length){
@@ -537,7 +550,8 @@ async function checkDupe(e164){
   EXIST_NEED=false; EXIST_CHOICE=null; DUPES=[];
   const w=$("dupeWarn");
   try{
-    const {data,error}=await sb.rpc("staff_existing_customer",{p_mobile:e164});
+    const o=dupeOthers();
+    const {data,error}=await sb.rpc("staff_existing_customer_v2",{p_mobile:e164||null, p_email:o.em, p_first:o.f, p_last:o.l});
     if(seq!==dupeSeq) return;
     if(error) throw error;
     const d=data||{};
@@ -546,6 +560,7 @@ async function checkDupe(e164){
     const live=Number(d.live_orders)>0;
     const fmtD=x=>x?String(x).slice(0,10).split('-').reverse().join('/'):'';
     $("dupeBody").innerHTML=(d.customers||[]).map(c=>'<div style="margin-top:4px"><b>'+esc(c.name||'A customer')+'</b>'+
+      (c.matched?' <span style="font-size:12px">(same '+esc(c.matched)+')</span>':'')+
       ((c.orders||[]).length ? (c.orders||[]).map(o=>'<div style="margin-left:10px">• '+esc(fmtD(o.date))+' · '+esc(o.product||'order')+
         (o.consultant?' · sold by '+esc(o.consultant):'')+' · '+(o.status==='cancelled'?'cancelled':'<b>live</b>')+'</div>').join('')
         : '<div style="margin-left:10px">• no orders on file</div>')+'</div>').join('');
@@ -555,7 +570,7 @@ async function checkDupe(e164){
       $("dupeChoices").innerHTML=Object.keys(EXIST_CHOICES).map(k=>'<button type="button" data-ex="'+k+'" onclick="chooseExisting(\''+k+'\')" style="display:block;width:100%;text-align:left;margin:6px 0;padding:8px 10px;border-radius:7px;background:#fff;color:#8a5a12;border:1px solid #e0b877;font:inherit;cursor:pointer">'+esc(EXIST_CHOICES[k])+'</button>').join('');
       $("dupeLive").style.display="block";
     } else {
-      $("dupeTitle").textContent="ℹ Returning customer — this mobile is on file from an earlier (cancelled) order";
+      $("dupeTitle").textContent="ℹ Returning customer — these details are on file from an earlier (cancelled) order";
       $("dupeChoices").innerHTML=""; $("dupeLive").style.display="none";
     }
     w.style.display="block";

@@ -255,6 +255,10 @@
            09 886 9897) now sits here, with the same Called back button the Confirmation
            page has. Hidden only when nothing is waiting; if it cannot load it SAYS so. -->
       <div id="callsBox" style="display:none;margin-bottom:22px"></div>
+      <!-- 17 Dec 2026 [stated] Nigel: "can we put emails to respond to on the homw screen as well".
+           Same list (v_customer_emails_open) and same Done tick (customer_email_done) as the
+           Confirmation page, so ticking one here or there is the same tick. -->
+      <div id="emailsBox" style="display:none;margin-bottom:22px"></div>
 
       <!-- OFFICE REMINDERS (22 Oct 2026): what the office has to do for a customer, by date.
            Added on the customer page; due and overdue ones show here until someone ticks Done. -->
@@ -766,7 +770,7 @@ async function loadConf(){
   }catch(e){ setTask("tConf", null, "couldn't count them — open the page"); }
 }
 loadConf();
-setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); loadPaperStrip(); loadCallsBox(); } }, 120000);
+setInterval(function(){ if(!document.hidden){ loadConf(); loadStrip(); loadPaperStrip(); loadCallsBox(); loadEmailsBox(); } }, 120000);
 
 /* 16 Dec 2026: calls to return, on the home screen. Same view (v_missed_calls) and same
    RPC (missed_call_returned) as confirmation.html, so ticking one off here or there is the
@@ -817,6 +821,58 @@ window.homeCalledBack=async function(btn){
   loadCallsBox(); loadStrip();
 };
 loadCallsBox();
+/* 17 Dec 2026: customer emails to answer, on the home screen (see the comment at #emailsBox) */
+async function loadEmailsBox(){
+  const box=document.getElementById("emailsBox"); if(!box) return;
+  const { data, error } = await sb.from("v_customer_emails_open").select("*").order("received_at",{ascending:true}).limit(100);
+  if(error){
+    if(typeof reportClientError==="function") reportClientError("load the customer emails to answer on the home page", error);
+    box.style.display="block";
+    box.innerHTML='<div style="background:#fdecec;border:1px solid #e0b4b0;border-radius:12px;padding:12px 16px;color:#b4342e"><b>Could not load the customer emails to answer.</b> '+esc(error.message||String(error))+' \u2014 check GHL Conversations.</div>';
+    return;
+  }
+  const rows=data||[];
+  if(!rows.length){ box.style.display="none"; box.innerHTML=""; return; }
+  const LOC="s78O4hTnREBpEQAmR2aI";
+  const when=t=>new Date(t).toLocaleString("en-NZ",{timeZone:"Pacific/Auckland",weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
+  const btn="display:inline-block;border-radius:7px;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:none;border:1px solid ";
+  const row=e=>{
+    const who=e.customer_name||e.from_name||e.from_email||"Unknown sender";
+    const old=e.hours_ago>24;
+    const ghl=e.ghl_conversation_id?"https://app.gohighlevel.com/v2/location/"+LOC+"/conversations/conversations/"+encodeURIComponent(e.ghl_conversation_id):"";
+    const msg=String(e.message||""); const short=msg.length>200?msg.slice(0,200)+"\u2026":msg;
+    return `<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;border-top:1px solid #eef1f5;padding:9px 2px">
+      <div style="flex:1;min-width:220px"><b>${esc(who)}</b>${e.customer_id?"":'<span style="font-size:11px;color:#8a6d1a;background:#fff5e0;border-radius:10px;padding:1px 8px;margin-left:6px">not matched to a customer</span>'}
+        <div style="font-size:12px;color:${old?"#b4342e":"#64728a"}">${esc(when(e.received_at))}${old?" \u00B7 over a day ago":""}${e.subject?" \u00B7 \u201C"+esc(e.subject)+"\u201D":""}</div>
+        <div style="font-size:13px;margin-top:4px;color:#33405a;white-space:pre-wrap">${esc(short)}</div></div>
+      <div style="white-space:nowrap;display:flex;gap:8px;align-items:center">
+        ${ghl?`<a href="${ghl}" target="simtecghl" rel="noopener" style="${btn}#123c8a;background:#123c8a;color:#fff">Reply in GHL</a>`:""}
+        ${e.customer_id?`<a href="customer-detail.html?cust=${encodeURIComponent(e.customer_id)}" style="color:#123c8a;font-size:12.5px;text-decoration:none">Open</a>`:""}
+        <button data-id="${esc(e.id)}" onclick="homeEmailDone(this)" style="${btn}#1c6b34;background:#1c6b34;color:#fff">\u2713 Done</button>
+      </div></div>`;
+  };
+  box.style.display="block";
+  box.innerHTML=`<div style="background:#fff;border:1px solid #e3d3ad;border-left:5px solid #c6a15b;border-radius:12px;padding:12px 16px">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+        <div style="font-size:16px;font-weight:800;color:#8a5a12">\u2709\uFE0F ${rows.length} customer email${rows.length==1?"":"s"} to answer</div>
+        <div style="font-size:12.5px;color:#64728a">Oldest first. Reply in GHL so it stays with their conversation, then press Done.</div>
+      </div>${rows.map(row).join("")}</div>`;
+}
+window.homeEmailDone=async function(btn){
+  const note=prompt("Done \u2014 anything to note? (optional, e.g. \"replied\")");
+  if(note===null) return;
+  btn.disabled=true; btn.textContent="Saving\u2026";
+  const { data, error } = await sb.rpc("customer_email_done",{ p_id: btn.dataset.id, p_note: note });
+  const err = error ? (error.message||String(error)) : (data && data.ok===false ? data.error : null);
+  if(err){
+    if(typeof reportClientError==="function") reportClientError("tick off a customer email (home page)", err);
+    btn.disabled=false; btn.textContent="\u2713 Done";
+    btn.insertAdjacentHTML("afterend",'<div style="color:#b4342e;font-size:12px;margin-top:4px">Not saved: '+esc(err)+'</div>');
+    return;
+  }
+  loadEmailsBox();
+};
+loadEmailsBox();
 
 /* 13 Dec 2026: the highlighted strip — paper orders waiting to be called and entered.
    Same list as the Confirmation page (v_paper_orders_to_enter). If it cannot be read it

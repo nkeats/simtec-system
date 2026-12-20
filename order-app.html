@@ -18,7 +18,7 @@
 <!-- data-one-consultant: this iPad belongs to the first consultant who signs in on it.
      Orders are written from here, so this is the only page that asks for the binding. -->
 <script src="auth.js?v=5" data-roles="admin,manager,office,consultant" data-one-consultant></script>
-<script>window.SIMTEC_BUILD="2026-12-13-01";</script>
+<script>window.SIMTEC_BUILD="2026-12-21-01";</script>
 <!-- 7 Dec 2026: the 11 Nov payment redesign (order-app-test.html) made the live app at Nigel's request: deposit of any amount by card, cash, bank transfer or Ezidebit one-off, balance by Ezidebit or on delivery. -->
 <script>
 /* 21 Oct 2026 — TRAINING MODE (?training=1) IS THE WALKTHROUGH PLUS A TRAINER PANEL.
@@ -2374,6 +2374,9 @@ function onMobileBlur(){
   const m=val('mobile');
   checkReferral(); checkStanding(m); checkExisting(m);
 }
+// 21 Dec 2026: the existing-customer check also runs when the name or email is filled in
+['a1first','a1last','email'].forEach(id=>{ const el=document.getElementById(id);
+  if(el) el.addEventListener('blur', ()=>checkExisting(null)); });
 
 /* ⚠⚠ 20 Oct 2026 — THIS MOBILE ALREADY BELONGS TO A CUSTOMER.
    Siniva Sakaria bought a Mk I on 14 Oct and upgraded to a Mk III on 19 Oct. The app
@@ -2385,31 +2388,42 @@ function onMobileBlur(){
    the job from the Health check. A consultant never cancels another consultant's sale.
    Fails OPEN: offline, or the check cannot run, the sale carries on — a warning that
    blocks a sale on the doorstep is worse than the duplicate it prevents. */
+/* ⚠ DO NOT REMOVE — 21 Dec 2026. MORE THAN ONE VARIABLE. [stated] Nigel: "we need to check for
+   duplicates on more than one variable". Mareta Tutai was entered twice: the second entry had her
+   OLD mobile, so the mobile-only check saw a stranger. The check now also looks for the same EMAIL
+   or the same FULL NAME (staff_existing_customer_v2), runs again when the name or email is
+   filled in, and says what matched. Families share phones and emails, so the third answer says so. */
 const EXIST_CHOICES={replaces:'It REPLACES their earlier order (an upgrade or change)',
                      additional:'It is an EXTRA purchase — they keep the earlier order too',
-                     different_person:'It is a DIFFERENT person who uses the same phone'};
+                     different_person:'It is a DIFFERENT person (only shares a phone, email or name)'};
 let existingSeq=0;
 async function checkExisting(m){
   const box=document.getElementById('existingHit'); if(!box) return;
+  m = (m==null) ? val('mobile') : m;
   const digits=(m||'').replace(/[^0-9]/g,'');
-  if(S.existingFor===digits) return;            // already checked this number — keep the answer
+  const em=(val('email')||'').trim().toLowerCase(), f1=(val('a1first')||'').trim(), l1=(val('a1last')||'').trim();
+  const key=digits+'|'+em+'|'+(f1+l1).toLowerCase().replace(/[^a-z]/g,'');
+  if(S.existingFor===key) return;               // already checked these details — keep the answer
   S.existingFor=null; S.existingNeed=false; S.existingChoice=null; box.classList.add('hidden'); box.innerHTML='';
-  if(!sb || digits.length<8) return;
+  if(!sb || (digits.length<8 && !em.includes('@') && !(f1 && l1))) return;
   const seq=++existingSeq;
   try{
-    const { data, error } = await sb.rpc('staff_existing_customer',
-      { p_mobile:m, p_exclude:(S.orderIds&&S.orderIds.cust)||null });
-    if(seq!==existingSeq) return;               // a newer number was typed meanwhile
+    const { data, error } = await sb.rpc('staff_existing_customer_v2',
+      { p_mobile:(digits.length>=8?m:null), p_email:(em.includes('@')?em:null), p_first:f1||null, p_last:l1||null,
+        p_exclude:(S.orderIds&&S.orderIds.cust)||null });
+    if(seq!==existingSeq) return;               // newer details were typed meanwhile
     if(error) throw error;
-    S.existingFor=digits;
+    if(data && data.error) throw new Error(data.error);
+    S.existingFor=key;
     const d=data||{};
     if(!d.found || !(Number(d.live_orders)>0)) return;   // nobody, or only cancelled orders: nothing to decide
     S.existingNeed=true;
     const fmtD=x=>x?String(x).slice(0,10).split('-').reverse().join('/'):'';
     const lines=(d.customers||[]).map(c=>'<div style="margin-top:6px"><b>'+esc(c.name||'A customer')+'</b>'+
+      (c.matched?' <span style="font-size:12px">(same '+esc(c.matched)+')</span>':'')+
       (c.orders||[]).map(o=>'<div style="font-size:13px;margin-left:10px">'+esc(fmtD(o.date))+' · '+esc(o.product||'order')+
         (o.consultant?' · sold by '+esc(o.consultant):'')+' · '+(o.status==='cancelled'?'cancelled':'<b>live</b>')+'</div>').join('')+'</div>').join('');
-    box.innerHTML='⚠️ <b>This mobile already belongs to an existing customer.</b>'+lines+
+    box.innerHTML='⚠️ <b>This may be an existing customer.</b>'+lines+
       '<div style="margin:10px 0 6px">Ask the customer, then choose one:</div>'+
       Object.keys(EXIST_CHOICES).map(k=>'<button type="button" class="btn-sm" data-ex="'+k+'" style="display:block;width:100%;text-align:left;margin:6px 0;background:#fff;color:#6b4300;border:1px solid #f0c36d" onclick="chooseExisting(\''+k+'\')">'+esc(EXIST_CHOICES[k])+'</button>').join('')+
       '<div id="existingMsg" style="font-size:13px;margin-top:6px"></div>';
@@ -2428,7 +2442,7 @@ function chooseExisting(k){
   const msg=document.getElementById('existingMsg');
   if(msg) msg.innerHTML = k==='replaces'
     ? '✓ Noted. <b>Do not cancel anything yourself</b> — the office cancels the earlier order and sorts out its commission.'
-    : (k==='additional' ? '✓ Noted — this is saved as a second purchase.' : '✓ Noted — saved as a different person on a shared phone.');
+    : (k==='additional' ? '✓ Noted — this is saved as a second purchase.' : '✓ Noted — saved as a different person.');
 }
 
 // Existing-customer standing: shows the consultant an AAA/AA badge so the perks
